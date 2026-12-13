@@ -142,6 +142,11 @@ export interface StreamingViewState {
   windowLevel: SliceWindowLevel;
   zoom: number;
   axis: VolumeAxis;
+  invert: boolean;
+  selectedIds: string[];
+  multi: boolean;
+  showMode: ToothShowMode;
+  bone: boolean;
   /** Corrections made while streaming, baked in by the full editor. */
   edits?: CaseEdits;
 }
@@ -384,7 +389,7 @@ export default function ProgressiveViewerPage({
           app.sharedTooth),
   );
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    initialTooth && !caseState?.toothSelection?.includes(initialTooth.id)
+    app.sharedTooth != null && initialTooth && !caseState?.toothSelection?.includes(initialTooth.id)
       ? [initialTooth.id]
       : (caseState?.toothSelection ?? (initialTooth ? [initialTooth.id] : [])),
   );
@@ -954,6 +959,11 @@ export default function ProgressiveViewerPage({
           windowLevel: wl,
           zoom,
           axis,
+          selectedIds,
+          multi,
+          showMode,
+          bone,
+          invert,
           edits: { swapSides, mergedPairs, addedTeeth },
         },
       );
@@ -2142,6 +2152,7 @@ export default function ProgressiveViewerPage({
         t('dental.review.exportTitle'),
         <ToothModelExportForm
           count={selectedTeeth.length}
+          selection={selectedTeeth}
           busy={exportBusy}
           status={exportStatus}
           onExport={(request) => void exportTeeth(request)}

@@ -138,7 +138,7 @@ export function ExportPackageDialog({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={t('dental.package.title')}
+        aria-label={caseContents === 'case' ? t('dental.package.caseTitle') : t('dental.package.title')}
         className={cn(
           'relative w-full border-slate-700 bg-slate-900 shadow-2xl outline-none',
           touch
@@ -153,10 +153,10 @@ export function ExportPackageDialog({
                 className="h-4 w-4 text-sky-300"
                 aria-hidden="true"
               />
-              {t('dental.package.title')}
+              {caseContents === 'case' ? t('dental.package.caseTitle') : t('dental.package.title')}
             </h2>
             <p className="mt-1 text-xs text-slate-400">
-              {t('dental.package.description')}
+              {caseContents === 'case' ? t('dental.package.caseDescription') : t('dental.package.description')}
             </p>
           </div>
           <Button

@@ -18,6 +18,7 @@ import {
   crownDirectionFor,
   estimateGumline,
   selectionBounds,
+  toothExportIssue,
   toothLabel,
   toothMask,
   toothValues,
@@ -231,6 +232,11 @@ export async function buildToothModelZip(options: {
   const { teeth, dims, spacing, model } = options;
   const compute = options.compute ?? localCompute;
   if (!teeth.length) throw new Error('Choose at least one tooth to export.');
+  const issue = toothExportIssue(teeth);
+  if (issue === 'rejected')
+    throw new Error('Remove rejected outlines before export.');
+  if (issue === 'duplicate')
+    throw new Error('Select one outline per tooth number before export.');
   const zip = new StreamingZip();
   const crownCuts = new Map<
     string,

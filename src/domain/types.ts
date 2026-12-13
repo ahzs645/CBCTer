@@ -233,6 +233,7 @@ export type StudyState = {
   selectedInstanceId?: string;
   /** Teeth chosen together (a group such as 33–43); "selected" shows these. */
   toothSelection?: string[];
+  outlineComparison?: 'both' | 'difference' | 'a' | 'b';
   toothVisibility?: 'all' | 'selected' | 'hide-teeth';
   showSurroundingBone?: boolean;
   dentalArch?: DentalArchState;

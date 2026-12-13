@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { projectForReview, splitForReview, verifyDetector } from '../lib/segmentation/reviewDetector';
 import * as ort from 'onnxruntime-web';
 import { resampleVolume } from '../lib/volume/resample';
 import { decodeYoloSegMasks, type YoloMaskInstance } from '../lib/segmentation/yoloSegDecode';
@@ -43,6 +44,7 @@ export interface ToothYoloRequest {
   maskThreshold?: number;
   /** Defaults to the shipping single-slice checkpoint. */
   modelVariant?: ToothYoloModelVariant;
+  review?: { groupId: string; june?: File; padding?: number | null };
 }
 
 export type ToothYoloResponse =
@@ -75,6 +77,8 @@ function preprocessSlices(
   slices: [Float32Array, Float32Array, Float32Array],
   h: number,
   w: number,
+  chw: Float32Array,
+  repeatCenter: boolean,
 ) {
   const scale = INPUT / Math.max(h, w);
   const newW = Math.max(1, Math.round(w * scale));
@@ -83,7 +87,7 @@ function preprocessSlices(
   const padY = Math.floor((INPUT - newH) / 2);
   const range = Math.max(1, HU_HI - HU_LO);
   const plane = INPUT * INPUT;
-  const chw = new Float32Array(3 * plane); // zero-padded (air maps to 0)
+  const channels = repeatCenter ? 1 : 3;
   const rx = w / newW;
   const ry = h / newH;
   for (let oy = 0; oy < newH; oy += 1) {
@@ -97,7 +101,7 @@ function preprocessSlices(
       const x1 = Math.min(w - 1, x0 + 1);
       const fx = Math.max(0, Math.min(1, sx - Math.floor(sx)));
       const idx = (padY + oy) * INPUT + (padX + ox);
-      for (let channel = 0; channel < 3; channel += 1) {
+      for (let channel = 0; channel < channels; channel += 1) {
         const slice = slices[channel];
         const v00 = slice[y0 * w + x0];
         const v01 = slice[y0 * w + x1];
@@ -112,7 +116,11 @@ function preprocessSlices(
       }
     }
   }
-  return { chw, padX, padY, newW, newH };
+  if (repeatCenter) {
+    chw.copyWithin(plane, 0, plane);
+    chw.copyWithin(2 * plane, 0, plane);
+  }
+  return { padX, padY, newW, newH };
 }
 
 interface SliceSeed {
@@ -216,10 +224,10 @@ function chooseTrack(
   return bestTrack && bestScore >= MIN_TRACK_OVERLAP ? bestTrack.id : null;
 }
 
-async function run(req: ToothYoloRequest): Promise<ToothYoloResponse> {
+async function run(req: ToothYoloRequest, reviewSession?: ort.InferenceSession): Promise<ToothYoloResponse> {
   const modelVariant = req.modelVariant ?? 'legacy';
   const modelConfig = MODEL_CONFIG[modelVariant];
-  const session = await getSession(modelVariant);
+  const session = reviewSession ?? await getSession(modelVariant);
   const inputName = session.inputNames[0];
 
   // Resample whole volume to 0.3 mm isotropic.
@@ -241,6 +249,9 @@ async function run(req: ToothYoloRequest): Promise<ToothYoloResponse> {
   const maskThreshold = req.maskThreshold ?? DEFAULT_MASK_THRESHOLD;
   const activeTracks = new Map<number, ActiveTrack>();
 
+  // The input shape and padding stay fixed within one volume. Only rewrite
+  // the channels after the previous session.run has finished reading them.
+  const chw = new Float32Array(3 * INPUT * INPUT);
   for (let z = 0; z < oD; z += 1) {
     const context = modelConfig.contextSlices;
     const z0 = Math.max(0, z - context);
@@ -248,7 +259,9 @@ async function run(req: ToothYoloRequest): Promise<ToothYoloResponse> {
     const slices: [Float32Array, Float32Array, Float32Array] = [z0, z, z2].map(
       (sliceZ) => vol.subarray(sliceZ * sliceLen, (sliceZ + 1) * sliceLen),
     ) as [Float32Array, Float32Array, Float32Array];
-    const { chw, padX, padY, newW, newH } = preprocessSlices(slices, oH, oW);
+    const { padX, padY, newW, newH } = preprocessSlices(
+      slices, oH, oW, chw, context === 0,
+    );
     const tensor = new ort.Tensor('float32', chw, [1, 3, INPUT, INPUT]);
     const out = await session.run({ [inputName]: tensor });
     // Identify outputs by rank: 3D = detections [1,C,N], 4D = prototypes [1,32,ph,pw].
@@ -319,9 +332,74 @@ async function run(req: ToothYoloRequest): Promise<ToothYoloResponse> {
   };
 }
 
-self.onmessage = async (event: MessageEvent<ToothYoloRequest>) => {
+// A review worker handles one scan, then holds the split only until add/cancel.
+// The library path below still returns the original mask and tracked markers.
+let pending:
+  | { split: ReturnType<typeof splitForReview>; request: ToothYoloRequest }
+  | undefined;
+self.onmessage = async (
+  event: MessageEvent<ToothYoloRequest | { minimum: number }>,
+) => {
   try {
-    const response = await run(event.data);
+    const request = event.data;
+    if ('minimum' in request) {
+      if (!pending?.request.review) throw new Error('No proposals to add.');
+      const { split, request: source } = pending;
+      const [d, h, w] = source.dims;
+      const result = projectForReview(
+        split,
+        [w, h, d],
+        source.review!.groupId,
+        request.minimum,
+        new Int16Array(source.voxels),
+        source.review!.padding,
+      );
+      self.postMessage(
+        { type: 'proposals', ...result, minimum: request.minimum },
+        [result.labels.buffer],
+      );
+      pending = undefined;
+      return;
+    }
+    if (request.review) {
+      const file = request.review.june;
+      if (file && file.size !== 13227146)
+        throw new Error('Choose the June multicase best.onnx file.');
+      const data = file
+        ? await file.arrayBuffer()
+        : await fetch(BASE + 'models/' + MODEL_CONFIG.legacy.filename).then(
+            (response) => {
+              if (!response.ok)
+                throw new Error(
+                  'Bundled detector unavailable. Check the model download and try again.',
+                );
+              return response.arrayBuffer();
+            },
+          );
+      const weights = new Uint8Array(data);
+      await verifyDetector(weights, file ? 'june' : 'current');
+      const session = await ort.InferenceSession.create(weights, {
+        executionProviders,
+      });
+      const response = await run(request, session).finally(() =>
+        session.release(),
+      );
+      if (response.type !== 'result') throw new Error('No detector output.');
+      const split = splitForReview(
+        new Uint8Array(response.mask),
+        response.dims,
+        response.seedLabels && response.seedCount
+          ? new Uint16Array(response.seedLabels)
+          : undefined,
+      );
+      pending = { split, request };
+      self.postMessage({
+        type: 'candidates',
+        sizes: split.regions.map((c) => c.voxels),
+      });
+      return;
+    }
+    const response = await run(request);
     const transfer: Transferable[] = [];
     if (response.type === 'result') {
       transfer.push(response.mask);
@@ -331,7 +409,10 @@ self.onmessage = async (event: MessageEvent<ToothYoloRequest>) => {
   } catch (error) {
     self.postMessage({
       type: 'error',
-      message: error instanceof Error ? error.message : 'YOLO tooth segmentation failed.',
+      message:
+        error instanceof Error
+          ? error.message
+          : 'YOLO tooth segmentation failed.',
     } satisfies ToothYoloResponse);
   }
 };

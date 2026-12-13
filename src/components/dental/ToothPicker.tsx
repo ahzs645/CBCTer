@@ -1,11 +1,12 @@
 import { Check, Download, X } from 'lucide-react';
 import { Hint } from './PanelSection';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import type { ToothInstance } from '../../lib/case/types';
 import {
   TOOTH_GROUPS,
   mirrorFdi,
+  toothExportIssue,
   type ToothGroupId,
 } from '../../lib/case/toothSelection';
 import { PERMANENT_CHART_ROWS } from '../../lib/dental/toothChart';
@@ -32,7 +33,7 @@ export function ToothArchGrid({
   focusId,
   swapSides = false,
   multi = false,
-  touch = false,
+  touch: preferQuadrants = false,
   onSelect,
 }: {
   teeth: ToothInstance[];
@@ -46,6 +47,25 @@ export function ToothArchGrid({
   onSelect: (id: string, additive: boolean) => void;
 }) {
   const { t: tr } = useTranslation();
+  // Measure the panel itself. A wide viewport can still have a 240 px dock.
+  // Keep pointer targets inside their own cells, even on touch tablets.
+  const chart = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(true);
+  useLayoutEffect(() => {
+    const node = chart.current;
+    if (!node) return;
+    const coarse = window.matchMedia('(any-pointer: coarse)');
+    const measure = () => setNarrow(coarse.matches || node.clientWidth < 16 * 27 + 15);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    coarse.addEventListener('change', measure);
+    return () => {
+      observer.disconnect();
+      coarse.removeEventListener('change', measure);
+    };
+  }, []);
+  const touch = preferQuadrants || narrow;
   const toothName = (fdi: number) => localToothName(tr, fdi);
   const shown = (t: ToothInstance) => (swapSides ? mirrorFdi(t.fdi) : t.fdi);
   const byFdi = new Map<number, ToothInstance>();
@@ -101,7 +121,7 @@ export function ToothArchGrid({
           )
         }
         className={cn(
-          'touch-target flex w-full min-w-0 items-center justify-center rounded border font-mono tabular-nums transition hover:brightness-125',
+          'relative flex w-full min-w-0 items-center justify-center rounded border font-mono tabular-nums transition hover:brightness-125',
           touch ? 'h-11 text-sm' : 'h-7 text-[10px] tracking-tighter',
           REVIEW_STYLE[t.review],
           isSelected &&
@@ -174,6 +194,7 @@ export function ToothArchGrid({
   if (touch)
     return (
       <div
+        ref={chart}
         className="space-y-1.5"
         role="group"
         aria-label={tr('dental.picker.teeth')}
@@ -187,6 +208,7 @@ export function ToothArchGrid({
     );
   return (
     <div
+      ref={chart}
       className="space-y-1"
       role="group"
       aria-label={tr('dental.picker.teeth')}
@@ -298,16 +320,24 @@ export interface ToothModelRequest {
  */
 export function ToothModelExportForm({
   count,
+  selection,
   busy,
   status,
   onExport,
 }: {
   count: number;
+  selection: ToothInstance[];
   busy: boolean;
   status: string;
   onExport: (request: ToothModelRequest) => void;
 }) {
   const { t } = useTranslation();
+  const issue = toothExportIssue(selection);
+  const blocked = issue === 'rejected'
+    ? t('dental.picker.rejectedExport')
+    : issue === 'duplicate'
+      ? t('dental.picker.duplicateExport')
+      : null;
   const [crownOnly, setCrownOnly] = useState(true);
   const [gumOffsetMm, setGumOffsetMm] = useState(2);
   const [archModel, setArchModel] = useState(true);
@@ -396,9 +426,10 @@ export function ToothModelExportForm({
           </span>
         </span>
       </label>
+      {blocked && <p role="alert" className="text-amber-200">{blocked}</p>}
       <button
         type="button"
-        disabled={busy || !count}
+        disabled={busy || !count || !!blocked}
         onClick={() =>
           onExport({
             crownOnly,

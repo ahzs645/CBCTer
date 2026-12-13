@@ -14,6 +14,8 @@ import {
   numberingLooksMirrored,
   overlappingTeeth,
   selectionBounds,
+  selectionIds,
+  toothExportIssue,
   teethInGroup,
   toothMask,
 } from './toothSelection';
@@ -35,6 +37,21 @@ const tooth = (
   voxelCount: 1,
   centroid: min.map((v, a) => (v + max[a]) / 2) as Vec3,
   bounds: { min, max },
+});
+
+it('distinguishes a cleared selection from an older case with only a focus', () => {
+  expect(selectionIds({ selectedInstanceId: 't1', toothSelection: [] })).toEqual([]);
+  expect(selectionIds({ selectedInstanceId: 't1' })).toEqual(['t1']);
+});
+
+it('keeps matching model proposals separate and blocks ambiguous geometry', () => {
+  const a = tooth(1, 11, [0, 0, 0], [9, 9, 9]);
+  const b = { ...a, id: 't2', groupId: 'alternate' };
+  expect(overlappingTeeth([a, b])).toHaveLength(0);
+  expect(toothExportIssue([a, b])).toBe('duplicate');
+  expect(toothExportIssue([{ ...a, review: 'rejected' }])).toBe('rejected');
+  expect(toothExportIssue([{ ...a, fdi: null }, { ...b, fdi: null }])).toBeNull();
+  expect(toothExportIssue([a, { ...b, fdi: 21 }])).toBeNull();
 });
 
 /**

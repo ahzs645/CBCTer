@@ -66,8 +66,9 @@ async function exportCase(page: Page, path: string, mobile: boolean) {
     await page.getByRole('button', { name: 'More', exact: true }).click();
   }
   await page.getByRole('button', { name: /Export slim package/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export slim package' });
+  const dialog = page.getByRole('dialog', { name: /^Export (slim package|scan and analysis)$/ });
   await dialog.getByLabel('Scan + analysis', { exact: true }).check();
+  await expect(dialog.getByRole('heading', { name: 'Export scan and analysis' })).toBeVisible();
   const download = page.waitForEvent('download');
   await dialog
     .getByRole('button', { name: 'Export .cbct.zip', exact: true })
@@ -134,6 +135,33 @@ test('an embedding app hands off a complete case and preserves its analysis', as
   expect(errors).toEqual([]);
 });
 
+test.describe('touch tablet', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 768, height: 1024 },
+  });
+  test('tapping an incisor reaches its own target in both pickers', async ({
+    page,
+  }) => {
+    await openCase(page);
+    const group = page.getByRole('group', { name: 'Teeth', exact: true });
+    const left = group.getByRole('button', { name: /^Tooth 21 / });
+    const right = group.getByRole('button', { name: /^Tooth 11 / });
+    await left.tap();
+    await expect(left).toHaveAttribute('aria-pressed', 'true');
+    await right.tap();
+    await expect(right).toHaveAttribute('aria-pressed', 'true');
+    await expect(left).toHaveAttribute('aria-pressed', 'false');
+    await reviewAndEdit(page, false);
+    await page.getByRole('button', { name: 'Review teeth', exact: true }).tap();
+    await left.tap();
+    await right.tap();
+    await expect(right).toHaveAttribute('aria-pressed', 'true');
+    await expect(left).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 for (const mobile of [false, true]) {
   test.describe(mobile ? 'touch case' : 'desktop case', () => {
     test.use({
@@ -143,7 +171,199 @@ for (const mobile of [false, true]) {
         ? { width: 390, height: 844 }
         : { width: 1280, height: 900 },
     });
-    test('imports another model without replacing accepted outlines and rejects repeat imports', async ({page}) => {
+    test('keeps the isolated set in the editor and checks STL eligibility across models', async ({
+      page,
+    }) => {
+      test.setTimeout(150000);
+      const button = (name: string) =>
+        page.getByRole('button', { name, exact: true });
+      const panel = page.getByRole('region', { name: 'Tooth review' });
+      const group = panel.getByRole('group', { name: 'Teeth', exact: true });
+      const selected = group.locator('button[aria-pressed=true]');
+      const exportButton = panel.getByRole('button', {
+        name: /Export .*as STL/i,
+      });
+      await openCase(page);
+      await openTeeth(page, mobile);
+      await button('All teeth').click();
+      await page.getByLabel('Show surrounding bone').check();
+      await page.getByLabel('Select several').check();
+      await button('Review and edit teeth').click();
+      await button('Review teeth').click();
+      await expect(selected).toHaveCount(2);
+      await expect(button('Only selected')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.getByLabel('Show surrounding bone')).toBeChecked();
+      if (mobile)
+        expect((await selected.first().boundingBox())!.width).toBeGreaterThan(
+          35,
+        );
+
+      await expect(panel.getByLabel('Select several')).toBeChecked();
+      await panel.getByLabel('Select several').uncheck();
+      const tooth = group.getByRole('button', { name: /^Tooth 11 / });
+      await tooth.click();
+      await panel.getByLabel('Select several').check();
+      await tooth.click();
+      await expect(selected).toHaveCount(0);
+      await expect(exportButton).toBeDisabled();
+      await panel.getByLabel('Select several').uncheck();
+      await tooth.click();
+      await button('Reject outline').click();
+      await expect(
+        panel.getByRole('alert').filter({ hasText: /Deselect rejected/ }),
+      ).toBeVisible();
+      await expect(exportButton).toBeDisabled();
+      await button('Accept outline').click();
+
+      await panel.getByText('Add or propose outlines', { exact: true }).click();
+      await panel
+        .getByLabel('Import model result', { exact: true })
+        .setInputFiles(modelPath);
+      await expect(
+        panel.getByLabel('Selected tooth instance').locator('option'),
+      ).toHaveCount(5);
+      await button('All teeth').click();
+      await expect(selected).toHaveCount(4);
+      await expect(panel.getByText(/overlap: probably/)).toHaveCount(0);
+      await expect(
+        panel.getByRole('alert').filter({ hasText: /one outline per tooth/ }),
+      ).toBeVisible();
+      await expect(exportButton).toBeDisabled();
+      await tooth.first().click();
+      await panel
+        .getByRole('button', { name: 'Whole teeth with roots' })
+        .click();
+      await expect(exportButton).toBeEnabled();
+      const download = page.waitForEvent('download');
+      await exportButton.click();
+      expect(await (await download).failure()).toBeNull();
+
+      await button('All teeth').click();
+      await button('Close tooth review').click();
+      const saved = join(root, 'comparison.cbct.zip');
+      await exportCase(page, saved, mobile);
+      await page.goto('/');
+      await page.getByTestId('zip-input').setInputFiles(saved);
+      await expect(page.getByTestId('streaming-status')).toHaveText(
+        'Full-resolution slices',
+      );
+      await openTeeth(page, mobile);
+      const teeth = page.getByRole('group', { name: 'Teeth', exact: true });
+      await expect(teeth.locator('button[aria-pressed=true]')).toHaveCount(4);
+      await expect(button('Only selected')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+    test('rejects a mismatched local checkpoint without disturbing the existing results', async ({
+      page,
+    }) => {
+      await openCase(page);
+      await reviewAndEdit(page, mobile);
+      await page
+        .getByRole('button', { name: 'Review teeth', exact: true })
+        .click();
+      const panel = page.getByRole('region', { name: 'Tooth review' });
+      await panel.getByText('Detect tooth outlines', { exact: true }).click();
+      const picker = panel.getByRole('combobox', {
+        name: 'Detector',
+        exact: true,
+      });
+      await expect(picker).toHaveValue('current');
+      await picker.selectOption('june');
+      const run = panel.getByRole('button', { name: 'Run detector' });
+      await expect(run).toBeDisabled();
+      await panel.getByLabel('June multicase ONNX file').setInputFiles({
+        name: 'wrong.onnx',
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from([0, 1]),
+      });
+      await run.click();
+      await expect(panel.getByRole('alert')).toContainText('best.onnx');
+      await expect(
+        panel.getByLabel('Selected tooth instance').locator('option'),
+      ).toHaveCount(3);
+    });
+
+    test('compares two model runs, saves the chosen outline and preserves both predictions', async ({
+      page,
+    }, info) => {
+      await openCase(page);
+      await reviewAndEdit(page, mobile);
+      const button = (name: string) =>
+        page.getByRole('button', { name, exact: true });
+      await button('Review teeth').click();
+      const panel = page.getByRole('region', { name: 'Tooth review' });
+      await panel.getByText('Add or propose outlines', { exact: true }).click();
+      await panel
+        .getByLabel('Import model result', { exact: true })
+        .setInputFiles(modelPath);
+      const compare = panel.getByRole('region', { name: 'Compare outlines' });
+      await compare.getByLabel('Outline A').selectOption('stable-tooth-11');
+      await expect(compare.getByLabel('Outline B')).toHaveValue(
+        'imported-stable-tooth-11',
+      );
+      await compare.getByRole('button', { name: 'Compare A and B' }).click();
+      await expect(compare.getByText(/100.0% overlap/)).toBeVisible();
+      for (const mode of ['A only', 'B only', 'Both', 'Difference']) {
+        await button(mode).click();
+        await expect(button(mode)).toHaveAttribute('aria-pressed', 'true');
+      }
+      await expect(panel.getByLabel('Selected tooth instance')).toHaveCount(0);
+      if (mobile) {
+        const bounds = await panel.boundingBox();
+        expect(bounds!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+      }
+      await compare.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath('comparison.png') });
+      await button('Accept & save B').click();
+      await expect(
+        page.getByText('Case saved on this device.', { exact: true }),
+      ).toBeVisible();
+      await expect(panel.getByText(/Last local save/)).toBeVisible();
+      await expect(panel.getByLabel('Selected tooth instance')).toHaveValue(
+        'imported-stable-tooth-11',
+      );
+      await expect(
+        panel.getByLabel('Selected tooth instance').locator('option:checked'),
+      ).toContainText('accepted');
+      await expect(button('Only selected')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await button('Close tooth review').click();
+      const file = info.outputPath('comparison.cbct.zip');
+      await exportCase(page, file, mobile);
+      const reader = await openChunkedReader({
+        blob: new Blob([await readFile(file)]),
+      });
+      const workspace = await readCaseWorkspace(
+        reader,
+        (await readCaseMetadata(reader))!,
+      );
+      expect(workspace.state.toothSelection).toEqual([
+        'imported-stable-tooth-11',
+      ]);
+      expect(
+        workspace.state.toothInstances?.find(
+          (t) => t.id === 'imported-stable-tooth-11',
+        )?.review,
+      ).toBe('accepted');
+      expect(
+        workspace.state.toothInstances?.find((t) => t.id === 'stable-tooth-11')
+          ?.review,
+      ).toBe('unreviewed');
+      expect(workspace.predictions).toHaveLength(2);
+      for (const prediction of workspace.predictions!)
+        expect(await sha256(prediction.data)).toBe(predictionHash);
+    });
+
+    test('imports another model without replacing accepted outlines and rejects repeat imports', async ({
+      page,
+    }) => {
       test.setTimeout(60000);
       await openCase(page);
       await reviewAndEdit(page, mobile);
@@ -399,8 +619,12 @@ for (const mobile of [false, true]) {
           request.onerror = () => reject(request.error);
         });
         const record = await new Promise<{
-          labelmaps: { id: string; data: Uint8Array }[];
-          predictions: { data: Uint8Array }[];
+          packed: {
+            files: {
+              labelmaps: { id: string }[];
+              predictions: { id: string }[];
+            };
+          };
           state: { toothInstances: { id: string }[]; surfaces: unknown[] };
           binding: { sha256: string };
         }>((resolve, reject) => {
@@ -413,8 +637,8 @@ for (const mobile of [false, true]) {
         });
         db.close();
         return {
-          labelmapIds: record.labelmaps.map((v) => v.id),
-          predictionCount: record.predictions.length,
+          labelmapIds: record.packed.files.labelmaps.map((v) => v.id),
+          predictionCount: record.packed.files.predictions.length,
           toothCount: record.state.toothInstances.length,
           surfaceCount: record.state.surfaces.length,
           scanHash: record.binding.sha256,

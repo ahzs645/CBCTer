@@ -1,3 +1,5 @@
+import { DetectorReview, type DetectorControls } from './DetectorReview';
+import { OutlineComparison, type CompareControls } from './OutlineComparison';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Hint } from './PanelSection';
 import { Button } from '../Button';
@@ -25,12 +27,18 @@ import {
 } from './ToothPicker';
 import { localToothLabel } from './toothNames';
 interface Props {
+  detector: DetectorControls;
+  comparison: CompareControls;
+  localSize: string;
   state: StudyState;
   busy: boolean;
   error: string;
   onClose: () => void;
   /** Shown as a side-panel tab (desktop) instead of a floating sheet. */
   docked?: boolean;
+  touch?: boolean;
+  multi: boolean;
+  onMultiChange: (multi: boolean) => void;
   onSelect: (id: string, additive?: boolean) => void;
   onPickGroup: (group: ToothGroupId) => void;
   onSeparate: (
@@ -111,8 +119,7 @@ export function ToothReviewPanel(p: Props) {
     [minMm3, setMinMm3] = useState(0.5),
     [core, setCore] = useState(3),
     [axis, setAxis] = useState<0 | 1 | 2>(0),
-    [merge, setMerge] = useState(''),
-    [multi, setMulti] = useState(false);
+    [merge, setMerge] = useState('');
   const step = (delta: number, from = selected?.id) => {
     if (!ordered.length) return;
     const index = ordered.findIndex((t) => t.id === from);
@@ -134,9 +141,12 @@ export function ToothReviewPanel(p: Props) {
       className={
         p.docked
           ? 'h-full space-y-2.5 overflow-y-auto bg-slate-900 p-3'
-          : 'absolute inset-x-0 bottom-0 z-40 max-h-[60dvh] space-y-2.5 overflow-y-auto rounded-t-2xl border border-slate-700 bg-slate-900 p-3 shadow-xl md:inset-x-auto md:bottom-8 md:right-2 md:top-14 md:max-h-none md:w-96 md:rounded-xl'
+          : p.comparison.pair
+            ? 'h-[47dvh] shrink-0 space-y-2 overflow-y-auto border-t border-slate-700 bg-slate-900 p-2'
+            : 'absolute inset-x-0 bottom-0 z-40 max-h-[60dvh] space-y-2.5 overflow-y-auto rounded-t-2xl border border-slate-700 bg-slate-900 p-3 shadow-xl md:inset-x-auto md:bottom-8 md:right-2 md:top-14 md:max-h-none md:w-96 md:rounded-xl'
       }
     >
+      {!p.comparison.pair && <>
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="font-semibold">{t('dental.review.title')}</h2>
@@ -168,11 +178,16 @@ export function ToothReviewPanel(p: Props) {
           />
         </div>
       ) : null}
+      {p.localSize && <p className="text-xs text-emerald-300">{p.localSize}</p>}
+      <DetectorReview detector={p.detector} />
+      </>}
+      <OutlineComparison state={p.state} controls={p.comparison} onSelect={id=>p.onSelect(id)}/>
       {p.error && (
         <p className="text-sm text-rose-300" role="alert">
           {p.error}
         </p>
       )}
+      {!p.comparison.pair && <>
       {p.mirrored ? (
         <div className="flex items-start gap-2 rounded border border-amber-400/40 bg-amber-950/40 px-2 py-1.5">
           <Hint
@@ -246,7 +261,8 @@ export function ToothReviewPanel(p: Props) {
             teeth={teeth}
             selectedIds={chosen}
             focusId={selected?.id}
-            multi={multi}
+            multi={p.multi}
+            touch={p.touch}
             onSelect={(id, additive) => p.onSelect(id, additive)}
           />
           <div className="flex items-center gap-2">
@@ -294,8 +310,8 @@ export function ToothReviewPanel(p: Props) {
             <input
               type="checkbox"
               className="h-4 w-4 accent-sky-400"
-              checked={multi}
-              onChange={(e) => setMulti(e.target.checked)}
+              checked={p.multi}
+              onChange={(e) => p.onMultiChange(e.target.checked)}
             />
             {t('dental.review.multi')}
           </label>
@@ -477,6 +493,7 @@ export function ToothReviewPanel(p: Props) {
           <h3 className={heading}>{t('dental.review.exportTitle')}</h3>
           <ToothModelExportForm
             count={teeth.filter((t) => chosen.includes(t.id)).length}
+            selection={teeth.filter((t) => chosen.includes(t.id))}
             busy={p.exportBusy}
             status={p.exportStatus}
             onExport={p.onExportModel}
@@ -679,6 +696,7 @@ export function ToothReviewPanel(p: Props) {
           </details>
         </div>
       </details>
+      </>}
     </aside>
   );
 }

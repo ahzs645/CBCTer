@@ -1,3 +1,17 @@
+import {
+  CHECKPOINTS,
+  type DetectorEvent,
+  type DetectorStatus,
+} from '../lib/segmentation/reviewDetector';
+import type { DetectorControls } from '../components/dental/DetectorReview';
+import type { ToothYoloRequest } from '../workers/toothSegYolo.worker';
+import {
+  comparisonSlice,
+  compareCounts,
+  outlinePair,
+  readLabels,
+} from '../lib/case/compareOutlines';
+import type { CompareControls } from '../components/dental/OutlineComparison';
 import { ToothReviewPanel } from '../components/dental/ToothReviewPanel';
 import { mergeModelResult } from '../lib/case/importModelResult';
 import { isLightDevice } from '../lib/import/scanPackage';
@@ -19,6 +33,7 @@ import {
   selectionBounds,
   selectionIds,
   teethInGroup,
+  toothValues,
   type ToothGroupId,
 } from '../lib/case/toothSelection';
 import {
@@ -247,6 +262,10 @@ type ManualToothRecoveryTarget = {
 };
 
 interface MaskSnapshot {
+  toothSelection?: string[];
+  toothVisibility?: StudyState['toothVisibility'];
+  outlineComparison?: StudyState['outlineComparison'];
+  activeSegmentGroupId?: string;
   toothInstances?: StudyState['toothInstances'];
   analysisLayers?: StudyState['analysisLayers'];
   analysisModels?: StudyState['analysisModels'];
@@ -521,6 +540,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const measurementHandoff = useRef(initialMeasurements);
   // Corrections made while streaming (swap, merges, added teeth).
   const correctionsHandoff = useRef(initialView?.edits);
+  const selectionHandoff = useRef(initialView);
   const viewHandoff = useRef(initialView);
   useEffect(() => {
     const view = viewHandoff.current;
@@ -605,12 +625,22 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const [undoStack, setUndoStack] = useState<MaskSnapshot[]>([]);
   // Edits since the last "Save case locally": warn before the tab closes.
   const [savedState, setSavedState] = useState<StudyState | null>(null);
-  useUnsavedWarning(undoStack.length > 0 && studyState !== savedState);
+  const [unsavedModel, setUnsavedModel] = useState(false);
   const [redoStack, setRedoStack] = useState<MaskSnapshot[]>([]);
+  useUnsavedWarning(
+    (unsavedModel || undoStack.length > 0 || redoStack.length > 0) &&
+      studyState !== savedState,
+  );
   // Dentist-facing viewer chrome.
-  const [invertSlices, setInvertSlices] = useState(app.caseWorkspace?.state.caseView?.invert??false);
-  const [maximizedPane, setMaximizedPane] = useState<AxisViewportPaneId | null>(null);
-  const [activeAxis, setActiveAxis] = useState<VolumeAxis>(initialView?.axis ?? VolumeAxis.Axial);
+  const [invertSlices, setInvertSlices] = useState(
+    initialView?.invert ?? app.caseWorkspace?.state.caseView?.invert ?? false,
+  );
+  const [maximizedPane, setMaximizedPane] = useState<AxisViewportPaneId | null>(
+    null,
+  );
+  const [activeAxis, setActiveAxis] = useState<VolumeAxis>(
+    initialView?.axis ?? VolumeAxis.Axial,
+  );
   const [mobile3D, setMobile3D] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<MobileSheet | null>(null);
   const [mobileStudyPanel, setMobileStudyPanel] = useState(false);
@@ -620,12 +650,27 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const [chosenPreset, setChosenPreset] = useState<DentalWindowPresetId | null>(
     null,
   );
+  const [savingCase, setSavingCase] = useState(false);
+  const [localSize, setLocalSize] = useState('');
   const [caseStatus, setCaseStatus] = useState('');
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewMulti, setReviewMulti] = useState(initialView?.multi ?? false);
   const [separationBusy, setSeparationBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [modelExportBusy, setModelExportBusy] = useState(false);
   const [modelExportStatus, setModelExportStatus] = useState('');
+  const [detectorStatus, setDetectorStatus] = useState<DetectorStatus | null>(
+    null,
+  );
+  const detectorWorker = useRef<Worker | null>(null);
+  useEffect(
+    () => () => {
+      detectorWorker.current?.terminate();
+      detectorWorker.current = null;
+      setDetectorStatus(null);
+    },
+    [app.volume],
+  );
   const separationWorker = useRef<Worker | null>(null);
   useEffect(() => () => separationWorker.current?.terminate(), []);
   const [packageDialogOpen, setPackageDialogOpen] = useState(false);
@@ -849,16 +894,43 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   // drag falls back to scrub navigation immediately, so the user is never
   // stranded in an edit tool with no way to move the view.
   const maskSliceEditEnabled =
+    !studyState.outlineComparison &&
     Boolean(studyState.activeMaskId || studyState.activeSegmentGroupId) &&
     (studyState.activeTool === 'mask-brush' ||
       studyState.activeTool === 'mask-erase' ||
       studyState.activeTool === 'mask-threshold' ||
       studyState.activeTool === 'mask-watershed-seed');
 
+  const pair = useMemo(
+    () =>
+      reviewOpen && app.volume
+        ? outlinePair(studyState, labelmapBuffers, app.volume.voxels.length)
+        : null,
+    [reviewOpen, app.volume, studyState, labelmapBuffers],
+  );
+  const comparisonCounts = useMemo(
+    () =>
+      pair && app.volume
+        ? compareCounts(pair, app.volume.meta.dimensions)
+        : null,
+    [pair, app.volume],
+  );
+
   const maskOverlays = useMemo<
     Partial<Record<VolumeAxis, SliceImage | null>>
   >(() => {
     if (!app.cursor || !app.volume) return {};
+    if (pair) {
+      const { dimensions, spacing } = app.volume.meta;
+      const cursor = app.cursor;
+      const plane = (axis: VolumeAxis) =>
+        comparisonSlice(pair, axis, cursor, dimensions, spacing);
+      return {
+        [VolumeAxis.Axial]: plane(VolumeAxis.Axial),
+        [VolumeAxis.Coronal]: plane(VolumeAxis.Coronal),
+        [VolumeAxis.Sagittal]: plane(VolumeAxis.Sagittal),
+      };
+    }
     const tissueLayers = TISSUE_PRESETS.map((preset) => ({
       preset,
       visible:
@@ -898,7 +970,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                       (t) =>
                         chosen.includes(t.id) &&
                         t.groupId === group.id &&
-                        t.value === segment.value,
+                        toothValues(t).includes(segment.value),
                     )
                   : studyState.showSurroundingBone && !anatomyTooth
                 : studyState.toothVisibility === 'hide-teeth'
@@ -908,7 +980,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               value: segment.value,
               color:
                 selected?.groupId === group.id &&
-                selected.value === segment.value
+                toothValues(selected).includes(segment.value)
                   ? '#facc15'
                   : segment.color,
               opacity: segment.opacity,
@@ -920,7 +992,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                   studyState.toothInstances?.some(
                     (t) =>
                       t.groupId === group.id &&
-                      t.value === segment.value &&
+                      toothValues(t).includes(segment.value) &&
                       t.review === 'rejected',
                   )
                 ),
@@ -1053,6 +1125,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     app.volume,
     maskBuffers,
     labelmapBuffers,
+    pair,
     tissueOverlayMode,
     visibleTissuePresets,
     studyState.maskWorkflow.watershedSeeds,
@@ -1338,6 +1411,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
 
     queueMicrotask(() => {
       if (controller.signal.aborted || !app.volume) return;
+      setUnsavedModel(false);
+      setLocalSize('');
+      setCaseStatus('');
       let restored = workspaceRef.current ?? app.volume.caseWorkspace;
       const corrections = correctionsHandoff.current;
       correctionsHandoff.current = undefined;
@@ -1394,9 +1470,25 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           // Corrections that no longer fit the case are dropped.
         }
       }
+      const incoming = selectionHandoff.current;
+      selectionHandoff.current = undefined;
       if (restored) {
+        const liveIds = new Set(
+          restored.state.toothInstances?.map((t) => t.id),
+        );
+        const chosen = incoming?.selectedIds.filter((id) => liveIds.has(id));
         setStudyState({
           ...normalizeStudyState(restored.state),
+          ...(incoming && chosen
+            ? {
+                toothSelection: chosen,
+                toothVisibility:
+                  incoming.showMode === 'selected' && !chosen.length
+                    ? 'all'
+                    : incoming.showMode,
+                showSurroundingBone: incoming.bone,
+              }
+            : {}),
           measurements: [
             ...restored.state.measurements,
             ...measurementHandoff.current,
@@ -1553,7 +1645,11 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     [],
   );
 
-  const snapshotMasks = (): MaskSnapshot => ({
+  const snapshotMasks = (metadataOnly = false): MaskSnapshot => ({
+    toothSelection: studyState.toothSelection,
+    toothVisibility: studyState.toothVisibility,
+    outlineComparison: studyState.outlineComparison,
+    activeSegmentGroupId: studyState.activeSegmentGroupId,
     toothFindings: structuredClone(studyState.toothFindings),
     toothInstances: structuredClone(studyState.toothInstances),
     analysisLayers: structuredClone(studyState.analysisLayers),
@@ -1566,8 +1662,11 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       segments: group.segments.map((segment) => ({ ...segment })),
     })),
     activeMaskId: studyState.activeMaskId,
-    buffers: cloneMaskBuffers(maskBuffers),
-    labelmaps: cloneMaskBuffers(labelmapBuffers),
+    // Review changes do not mutate layers. Painting starts from a private copy.
+    buffers: metadataOnly ? maskBuffers : cloneMaskBuffers(maskBuffers),
+    labelmaps: metadataOnly
+      ? labelmapBuffers
+      : cloneMaskBuffers(labelmapBuffers),
   });
 
   const commitMaskEdit = (
@@ -2953,16 +3052,25 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const undoMaskEdit = () => {
     const previous = undoStack.at(-1);
     if (!previous) return;
-    const nextRedo = [snapshotMasks(), ...redoStack].slice(0, 24);
+    const unchanged =
+      previous.buffers === maskBuffers &&
+      previous.labelmaps === labelmapBuffers;
+    const nextRedo = [snapshotMasks(unchanged), ...redoStack].slice(0, 24);
     const nextUndo = undoStack.slice(0, -1);
     setUndoStack(nextUndo);
     setRedoStack(nextRedo);
-    setMaskBuffers(cloneMaskBuffers(previous.buffers));
-    setLabelmapBuffers(cloneMaskBuffers(previous.labelmaps));
+    if (!unchanged) {
+      setMaskBuffers(cloneMaskBuffers(previous.buffers));
+      setLabelmapBuffers(cloneMaskBuffers(previous.labelmaps));
+    }
     setStudyState((current) => ({
       ...current,
       toothFindings: previous.toothFindings,
       toothInstances: previous.toothInstances,
+      toothSelection: previous.toothSelection,
+      toothVisibility: previous.toothVisibility,
+      outlineComparison: previous.outlineComparison,
+      activeSegmentGroupId: previous.activeSegmentGroupId,
       analysisLayers: previous.analysisLayers,
       analysisModels: previous.analysisModels,
       selectedInstanceId: previous.selectedInstanceId,
@@ -2981,16 +3089,24 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const redoMaskEdit = () => {
     const next = redoStack[0];
     if (!next) return;
-    const nextUndo = [...undoStack, snapshotMasks()].slice(-24);
+    const unchanged =
+      next.buffers === maskBuffers && next.labelmaps === labelmapBuffers;
+    const nextUndo = [...undoStack, snapshotMasks(unchanged)].slice(-24);
     const nextRedo = redoStack.slice(1);
     setUndoStack(nextUndo);
     setRedoStack(nextRedo);
-    setMaskBuffers(cloneMaskBuffers(next.buffers));
-    setLabelmapBuffers(cloneMaskBuffers(next.labelmaps));
+    if (!unchanged) {
+      setMaskBuffers(cloneMaskBuffers(next.buffers));
+      setLabelmapBuffers(cloneMaskBuffers(next.labelmaps));
+    }
     setStudyState((current) => ({
       ...current,
       toothFindings: next.toothFindings,
       toothInstances: next.toothInstances,
+      toothSelection: next.toothSelection,
+      toothVisibility: next.toothVisibility,
+      outlineComparison: next.outlineComparison,
+      activeSegmentGroupId: next.activeSegmentGroupId,
       analysisLayers: next.analysisLayers,
       analysisModels: next.analysisModels,
       selectedInstanceId: next.selectedInstanceId,
@@ -3182,7 +3298,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       })),
       labelmaps: Object.entries({
         ...buildLabelmapBuffers(
-          studyState.segmentGroups,
+          studyState.segmentGroups.filter((g) => !labelmapBuffers[g.id]),
           maskBuffers,
           volume.voxels.length,
         ),
@@ -3237,6 +3353,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     const volume = app.volume;
     if (!volume) return;
     await assertProjectBinding(archive.manifest.binding, volume);
+    if (appRef.current.volume !== volume) {
+      throw new Error('The scan changed during restore. Open the matching scan.');
+    }
     const restoredImage = archive.manifest.state.images.find((image) =>
       sameVec3(image.dimensions, volume.meta.dimensions),
     );
@@ -3255,7 +3374,8 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       if (mask.data.byteLength !== expectedMaskBytes) {
         throw new Error(`Mask ${mask.id} does not match this volume.`);
       }
-      nextMaskBuffers[mask.id] = new Uint8Array(mask.data);
+      // Each freshly decoded archive already owns independent arrays.
+      nextMaskBuffers[mask.id] = mask.data;
     }
     for (const labelmap of archive.labelmaps) {
       if (labelmap.data.byteLength !== expectedMaskBytes * 2) {
@@ -3263,10 +3383,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       }
     }
     const nextLabelmapBuffers: LabelmapBufferMap = Object.fromEntries(
-      archive.labelmaps.map((labelmap) => [
-        labelmap.id,
-        new Uint8Array(labelmap.data),
-      ]),
+      archive.labelmaps.map(({ id, data }) => [id, data]),
     );
 
     setSurfaceBlobs({});
@@ -3286,6 +3403,21 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
 
     const restoredState = normalizeStudyState(archive.manifest.state);
     app.setDicomImportEngine(restoredState.dicomImportEngine);
+    const view = restoredState.caseView;
+    if (view && Array.isArray(view.cursor) && view.cursor.length === 3 &&
+        view.cursor.every((v,i)=>Number.isInteger(v) && v>=0 && v<volume.meta.dimensions[i]) &&
+        Object.values(VolumeAxis).includes(view.axis) && Number.isFinite(view.zoom) &&
+        Number.isFinite(view.windowLevel?.window) && Number.isFinite(view.windowLevel?.level)) {
+      app.setCursor({ x: view.cursor[0], y: view.cursor[1], z: view.cursor[2] });
+      app.applyWindowLevel(view.windowLevel);
+      app.setMprZoom(Math.min(8, Math.max(1, view.zoom)));
+      app.setSelectedAxis(view.axis);
+      setActiveAxis(view.axis);
+      setInvertSlices(Boolean(view.invert));
+    }
+    setSelectedTooth(restoredState.toothInstances?.find(
+      (t) => t.id === restoredState.selectedInstanceId,
+    )?.fdi ?? null);
     setStudyState({
       ...restoredState,
       study: scanStudy ?? archive.manifest.state.study,
@@ -3300,6 +3432,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       ),
       activeImageId: restoredImage.id,
     });
+    setUnsavedModel(false);
     setPredictions(archive.predictions ?? []);
     setMaskBuffers(nextMaskBuffers);
     setLabelmapBuffers(nextLabelmapBuffers);
@@ -3331,21 +3464,40 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         Object.values(surfaceBlobs).reduce((n, v) => n + v.size, 0);
       const budget = (isLightDevice() ? 512 : 2048) * 1024 * 1024;
       const available = (budget - heldBytes - file.size * 2) / 2;
-      if (available <= 0) throw new Error('This result exceeds the editing memory budget. Open the complete result as a streamed case or use a desktop.');
+      if (available <= 0)
+        throw new Error(
+          'This result exceeds the editing memory budget. Open the complete result as a streamed case or use a desktop.',
+        );
       const archive = await readProjectArchive(file, available);
       await assertProjectBinding(archive.manifest.binding, volume);
-      if (appRef.current.volume !== volume) throw new Error('The scan changed during import. Import the result into its matching scan.');
-      const next = mergeModelResult(studyStateRef.current, archive, volume.voxels.length);
+      if (appRef.current.volume !== volume)
+        throw new Error(
+          'The scan changed during import. Import the result into its matching scan.',
+        );
+      const next = mergeModelResult(
+        studyStateRef.current,
+        archive,
+        volume.voxels.length,
+      );
       setStudyState(next);
-      setLabelmapBuffers(current => ({...current, ...Object.fromEntries(archive.labelmaps.map(l => [l.id, l.data]))}));
-      setPredictions(current => [...current, ...(archive.predictions ?? [])]);
-      setUndoStack([]); setRedoStack([]);
+      setLabelmapBuffers((current) => ({
+        ...current,
+        ...Object.fromEntries(archive.labelmaps.map((l) => [l.id, l.data])),
+      }));
+      setPredictions((current) => [...current, ...(archive.predictions ?? [])]);
+      setUnsavedModel(true);
+      setUndoStack([]);
+      setRedoStack([]);
     } catch (error) {
-      setReviewError(error instanceof Error ? error.message : 'Model import failed.');
-    } finally { setSeparationBusy(false); }
+      setReviewError(
+        error instanceof Error ? error.message : 'Model import failed.',
+      );
+    } finally {
+      setSeparationBusy(false);
+    }
   };
 
-  const persistLocalProject = async () => {
+  const persistLocalProject = async (state: StudyState, caseView: StudyState['caseView']) => {
     const surfaces = await Promise.all(
       Object.entries(surfaceBlobs).map(async ([id, blob]) => ({
         id,
@@ -3353,33 +3505,52 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       })),
     );
     if (!app.volume) return;
-    await saveLatestProject({
+    return saveLatestProject({
       binding: await bindVolume(app.volume),
       predictions,
       labelmaps: Object.entries({
         ...buildLabelmapBuffers(
-          studyState.segmentGroups,
+          studyState.segmentGroups.filter((g) => !labelmapBuffers[g.id]),
           maskBuffers,
           app.volume.voxels.length,
         ),
         ...labelmapBuffers,
       }).map(([id, data]) => ({ id, data })),
-      state: stateWithView,
+      state: { ...state, caseView },
       masks: Object.entries(maskBuffers).map(([id, data]) => ({ id, data })),
       surfaces,
     });
   };
 
-  const saveLocalProject = async () => {
+  const saveLocalProject = async (saving = studyState, caseView = stateWithView.caseView) => {
+    if (savingCase) return;
+    setSavingCase(true);
+    setLocalSize('');
+    setCaseStatus(t('compare.saving'));
     try {
-      const saving = studyState;
-      await persistLocalProject();
+      const result = await persistLocalProject(saving, caseView);
+      if (!result || appRef.current.volume !== app.volume) return;
+      if (studyStateRef.current.analysisModels === saving.analysisModels)
+        setUnsavedModel(false);
       setSavedState(saving);
       setCaseStatus(t('dental.viewer.caseSaved'));
+      const kb = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString();
+      setLocalSize(
+        t('compare.storage', {
+          stored: kb(result.storedBytes),
+          raw: kb(result.rawBytes),
+        }),
+      );
     } catch (e) {
       setCaseStatus(
-        e instanceof Error ? e.message : t('dental.viewer.saveFailed'),
+        e instanceof Error && e.name === 'QuotaExceededError'
+          ? t('compare.quota')
+          : e instanceof Error
+            ? e.message
+            : t('dental.viewer.saveFailed'),
       );
+    } finally {
+      setSavingCase(false);
     }
   };
   const restoreLocalProject = async () => {
@@ -3813,7 +3984,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               })),
               labelmaps: Object.entries({
                 ...buildLabelmapBuffers(
-                  studyState.segmentGroups,
+                  studyState.segmentGroups.filter(
+                    (g) => !labelmapBuffers[g.id],
+                  ),
                   maskBuffers,
                   volume.voxels.length,
                 ),
@@ -3840,6 +4013,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     setStudyState((c) => ({
       ...c,
       selectedInstanceId: id,
+      outlineComparison: undefined,
       toothSelection: additive
         ? selectionIds(c).includes(id)
           ? selectionIds(c).filter((item) => item !== id)
@@ -3871,7 +4045,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     instanceIds: string[],
     update: (state: StudyState) => StudyState,
   ) => {
-    setUndoStack((c) => [...c, snapshotMasks()].slice(-24));
+    setUndoStack((c) => [...c, snapshotMasks(true)].slice(-24));
     setRedoStack([]);
     setStudyState((c) => ({
       ...update(c),
@@ -3888,7 +4062,11 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       changes.fdi !== null &&
       (!FDI_NUMBERS.includes(changes.fdi) ||
         studyState.toothInstances?.some(
-          (t) => t.id !== id && t.fdi === changes.fdi,
+          (t) =>
+            t.id !== id &&
+            t.fdi === changes.fdi &&
+            t.groupId ===
+              studyState.toothInstances?.find((x) => x.id === id)?.groupId,
         ))
     ) {
       setReviewError(
@@ -3909,7 +4087,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           toothFindings:
             changes.fdi != null
               ? c.toothFindings.map((f) =>
-                  f.instanceId === id || f.fdi === old?.fdi
+                  f.instanceId === id || (!f.instanceId && f.fdi === old?.fdi)
                     ? { ...f, instanceId: id, fdi: changes.fdi! }
                     : f,
                 )
@@ -3924,6 +4102,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     if (!list.length) return;
     setStudyState((c) => ({
       ...c,
+      outlineComparison: undefined,
       toothSelection: list.map((t) => t.id),
       selectedInstanceId: list[0].id,
       toothVisibility: 'selected',
@@ -3978,7 +4157,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         read: async (groupId, start, shape) => ({
           scan: cropVolume(volume.voxels, dims, start, shape),
           labels: cropVolume(
-            bytesToUint16Array(labelmapBuffers[groupId]),
+            readLabels(labelmapBuffers[groupId]),
             dims,
             start,
             shape,
@@ -4021,10 +4200,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     if (!volume || teeth.length < 2) return;
     let cancelled = false;
     const dims = volume.meta.dimensions;
-    void findSplitTeeth(teeth, dims, volume.meta.spacing, async (groupId, start, shape) =>
-      labelmapBuffers[groupId]
-        ? cropVolume(bytesToUint16Array(labelmapBuffers[groupId]), dims, start, shape)
-        : new Uint16Array(shape[0] * shape[1] * shape[2]),
+    void findSplitTeeth(
+      teeth,
+      dims,
+      volume.meta.spacing,
+      async (groupId, start, shape) =>
+        labelmapBuffers[groupId]
+          ? cropVolume(readLabels(labelmapBuffers[groupId]), dims, start, shape)
+          : new Uint16Array(shape[0] * shape[1] * shape[2]),
       15,
       (input) => compute('sharedSurface', input),
     ).then((found) => {
@@ -4041,7 +4224,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       return {
         scan: cropVolume(volume.voxels, dims, start, shape),
         labels: labelmapBuffers[groupId]
-          ? cropVolume(bytesToUint16Array(labelmapBuffers[groupId]), dims, start, shape)
+          ? cropVolume(readLabels(labelmapBuffers[groupId]), dims, start, shape)
           : new Uint16Array(shape[0] * shape[1] * shape[2]),
       };
     },
@@ -4130,7 +4313,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     try {
       if (!selectedInstance || !app.volume || !app.cursor) return;
       const result = splitTooth(
-        bytesToUint16Array(labelmapBuffers[selectedInstance.groupId]),
+        readLabels(labelmapBuffers[selectedInstance.groupId]),
         app.volume.meta.dimensions,
         selectedInstance.value,
         axis,
@@ -4156,7 +4339,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       if (!keep || !other || other.groupId !== keep.groupId) return;
       replaceToothLabels(
         mergeTeeth(
-          bytesToUint16Array(labelmapBuffers[keep.groupId]),
+          readLabels(labelmapBuffers[keep.groupId]),
           keep.value,
           other.value,
         ),
@@ -4200,7 +4383,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       return;
     }
     const mask = groupBytes
-      ? Uint8Array.from(bytesToUint16Array(groupBytes), (v) =>
+      ? Uint8Array.from(readLabels(groupBytes), (v) =>
           values.includes(v) ? 1 : 0,
         )
       : new Uint8Array(binary);
@@ -4301,6 +4484,298 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       [mask.buffer],
     );
   };
+  const cancelDetector = () => {
+    detectorWorker.current?.terminate();
+    detectorWorker.current = null;
+    setDetectorStatus(null);
+  };
+  const detector: DetectorControls = {
+    status: detectorStatus,
+    cancel: cancelDetector,
+    disabled:
+      separationBusy ||
+      anatomyRunning ||
+      savingCase ||
+      !studyState.study ||
+      !studyState.activeImageId,
+    add(minimum) {
+      if (
+        !detectorWorker.current ||
+        !detectorStatus?.sizes ||
+        detectorStatus.mapping
+      )
+        return;
+      setDetectorStatus({ ...detectorStatus, mapping: true });
+      detectorWorker.current.postMessage({ minimum });
+    },
+    start(june) {
+      const volume = app.volume;
+      if (
+        !volume ||
+        !studyState.study ||
+        !studyState.activeImageId ||
+        detectorWorker.current ||
+        detector.disabled
+      )
+        return;
+      const { dimensions, spacing } = volume.meta;
+      const [w, h, d] = dimensions;
+      const gridCount = dimensions.reduce(
+        (n, v, i) => n * Math.max(1, Math.round((v * spacing[i]) / 0.3)),
+        1,
+      );
+      const held =
+        [
+          ...Object.values(labelmapBuffers),
+          ...Object.values(maskBuffers),
+          ...predictions.map((p) => p.data),
+        ].reduce((n, b) => n + b.byteLength, 0) +
+        Object.values(surfaceBlobs).reduce((n, b) => n + b.size, 0);
+      const mib = 1024 * 1024;
+      // Reserve space for source + render data, worker transfer, two labelmaps,
+      // distance transforms, tracked markers and runtime scratch space.
+      const estimate =
+        held + volume.voxels.length * 11.25 + gridCount * 30 + 96 * mib;
+      if (
+        !Number.isSafeInteger(gridCount) ||
+        estimate > (isLightDevice() ? 512 : 2048) * mib
+      ) {
+        setReviewError(
+          t('detector.budget', { size: Math.ceil(estimate / mib) }),
+        );
+        return;
+      }
+      const group = createStudySegmentGroup(
+        studyState.study.id,
+        studyState.activeImageId,
+        { name: june ? CHECKPOINTS.june.name : CHECKPOINTS.current.name },
+      );
+      const checkpoint = june ? 'june' : 'current';
+      const info = CHECKPOINTS[checkpoint];
+      setReviewError('');
+      setDetectorStatus({ checkpoint, progress: 0 });
+      const fail = (message: string) => {
+        cancelDetector();
+        setReviewError(message);
+      };
+      try {
+        const worker = new Worker(
+          new URL('../workers/toothSegYolo.worker.ts', import.meta.url),
+          { type: 'module' },
+        );
+        detectorWorker.current = worker;
+        worker.onerror = () => {
+          if (detectorWorker.current === worker) fail(t('detector.failure'));
+        };
+        worker.onmessage = ({ data }: MessageEvent<DetectorEvent>) => {
+          if (detectorWorker.current !== worker) return;
+          if (
+            appRef.current.volume !== volume ||
+            studyStateRef.current.study?.id !== group.studyId ||
+            studyStateRef.current.activeImageId !== group.imageId
+          ) {
+            cancelDetector();
+            return;
+          }
+          if (data.type === 'error') {
+            fail(data.message);
+            return;
+          }
+          if (data.type === 'progress') {
+            setDetectorStatus({
+              checkpoint,
+              progress: Math.floor((100 * data.completed) / data.total),
+            });
+            return;
+          }
+          if (data.type === 'candidates') {
+            if (!data.sizes.length) {
+              fail(t('detector.empty'));
+              return;
+            }
+            setDetectorStatus({ checkpoint, progress: 100, sizes: data.sizes });
+            return;
+          }
+          const { labels, instances, minimum } = data;
+          if (!instances.length || labels.length !== volume.voxels.length) {
+            fail(t('detector.empty'));
+            return;
+          }
+          const first = instances.reduce((a, b) =>
+            a.voxelCount > b.voxelCount ? a : b,
+          );
+          const modelId = createAppId('model'),
+            predictionId = createAppId('prediction');
+          group.activeSegmentValue = first.value;
+          group.segments = instances.map((x) =>
+            createStudySegment({
+              value: x.value,
+              name: t('compare.region', { value: x.value }),
+              color: '#38bdf8',
+              voxelCount: x.voxelCount,
+            }),
+          );
+          const bytes = new Uint8Array(labels.buffer);
+          setLabelmapBuffers((c) => ({ ...c, [group.id]: bytes }));
+          setPredictions((c) => [
+            ...c,
+            { id: predictionId, data: bytes.slice() },
+          ]);
+          setStudyState((c) => ({
+            ...c,
+            activeMaskId: undefined,
+            activeSegmentGroupId: group.id,
+            segmentGroups: [...c.segmentGroups, group],
+            selectedInstanceId: first.id,
+            toothSelection: [first.id],
+            toothVisibility: 'selected',
+            outlineComparison: undefined,
+            toothInstances: [...(c.toothInstances ?? []), ...instances],
+            analysisModels: [
+              ...(c.analysisModels ?? []),
+              {
+                id: modelId,
+                name: info.name,
+                version: checkpoint === 'june' ? '2026-06-16' : '2026-06-11',
+                weightsSha256: info.hash,
+                createdAt: Date.now(),
+                preprocessing: {
+                  spacingMm: 0.3,
+                  confidence: 0.15,
+                  maskThreshold: 0.7,
+                  minimumVoxels: minimum,
+                  maxRegions: 64,
+                  window: [-113.8, 4021],
+                  mapping: 'nearest-center',
+                  separation: 'tracked watershed',
+                },
+              },
+            ],
+            analysisLayers: [
+              ...(c.analysisLayers ?? []),
+              { id: group.id, role: 'teeth', modelId, predictionId },
+              { id: predictionId, role: 'prediction', modelId },
+            ],
+            analysisRevisions: [
+              ...(c.analysisRevisions ?? []),
+              {
+                id: createAppId('revision'),
+                at: Date.now(),
+                action: 'Add browser detector proposals',
+                instanceIds: instances.map((i) => i.id),
+                modelId,
+              },
+            ],
+          }));
+          setUnsavedModel(true);
+          setUndoStack([]);
+          setRedoStack([]);
+          setSelectedTooth(null);
+          setLocalSize('');
+          setCaseStatus(t('detector.added', { total: instances.length }));
+          app.setCursor({
+            x: Math.round(first.centroid[0]),
+            y: Math.round(first.centroid[1]),
+            z: Math.round(first.centroid[2]),
+          });
+          cancelDetector();
+        };
+        const request: ToothYoloRequest = {
+          voxels: volume.voxels.slice().buffer,
+          dims: [d, h, w],
+          spacing,
+          review: {
+            june,
+            groupId: group.id,
+            padding:
+              volume.native?.metadata.paddingValue ??
+              volume.chunked?.manifest.volume.paddingValue,
+          },
+        };
+        worker.postMessage(request, [request.voxels]);
+      } catch (e) {
+        fail(e instanceof Error ? e.message : t('detector.failure'));
+      }
+    },
+  };
+  const comparison: CompareControls = {
+    pair,
+    counts: comparisonCounts,
+    saving: savingCase,
+    compare(a, b, mode) {
+      setStudyState((c) => ({
+        ...c,
+        activeTool: 'crosshair',
+        toothSelection: [a.id, b.id],
+        selectedInstanceId: a.id,
+        activeMaskId: undefined,
+        activeSegmentGroupId: a.groupId,
+        toothVisibility: 'selected',
+        outlineComparison: mode,
+      }));
+      if (!pair || pair.a.tooth.id !== a.id) {
+        setMobileSheet(null);
+        setMobile3D(false);
+        if (dentalLayout === '3d') setDentalLayout('quad');
+        if (maximizedPane === 'extra') setMaximizedPane(null);
+        app.setCursor({
+          x: Math.round(a.centroid[0]),
+          y: Math.round(a.centroid[1]),
+          z: Math.round(a.centroid[2]),
+        });
+      }
+    },
+    jump(z) {
+      if (!app.cursor) return;
+      setMobile3D(false);
+      if (dentalLayout === '3d') setDentalLayout('quad');
+      setMaximizedPane(null);
+      setActiveAxis(VolumeAxis.Axial);
+      app.setSelectedAxis(VolumeAxis.Axial);
+      app.setCursor({ ...app.cursor, z });
+    },
+    accept(tooth) {
+      if (savingCase || !pair) return;
+      const next: StudyState = {
+        ...studyState,
+        selectedInstanceId: tooth.id,
+        toothSelection: [tooth.id],
+        activeMaskId: undefined,
+        activeSegmentGroupId: tooth.groupId,
+        outlineComparison: undefined,
+        toothVisibility: 'selected',
+        segmentGroups: studyState.segmentGroups.map((g) =>
+          g.id === tooth.groupId
+            ? { ...g, activeSegmentValue: tooth.value, visible: true }
+            : g,
+        ),
+        toothInstances: studyState.toothInstances?.map((x) =>
+          x.id === tooth.id ? { ...x, review: 'accepted' } : x,
+        ),
+        analysisRevisions: [
+          ...(studyState.analysisRevisions ?? []),
+          {
+            id: createAppId('revision'),
+            at: Date.now(),
+            action: 'Accept compared outline',
+            instanceIds: [tooth.id],
+            modelId: studyState.analysisLayers?.find(
+              (l) => l.id === tooth.groupId,
+            )?.modelId,
+          },
+        ],
+      };
+      setSelectedTooth(tooth.fdi);
+      const cursor = tooth.centroid.map(Math.round) as Vec3;
+      app.setCursor({ x: cursor[0], y: cursor[1], z: cursor[2] });
+      setUndoStack((c) => [...c, snapshotMasks(true)].slice(-24));
+      setRedoStack([]);
+      setStudyState(next);
+      void saveLocalProject(next, stateWithView.caseView
+        ? { ...stateWithView.caseView, cursor }
+        : undefined);
+    },
+  };
   // Isolation crops the 3D texture to the chosen teeth at full resolution, so
   // the camera frames them; it never walks the whole volume on the main thread.
   const isolated3D = useMemo(() => {
@@ -4310,15 +4785,20 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     if (mode === 'hide-teeth') {
       const toothLayers = (studyState.analysisLayers ?? [])
         .filter((layer) => layer.role === 'teeth' && labelmapBuffers[layer.id])
-        .map((layer) => bytesToUint16Array(labelmapBuffers[layer.id]));
+        .map((layer) => readLabels(labelmapBuffers[layer.id]));
       return toothLayers.length
         ? hideTeethInPreview(app.prepared3D, toothLayers, dims)
         : app.prepared3D;
     }
-    const chosen = selectionIds({
-      toothSelection: studyState.toothSelection,
-      selectedInstanceId: studyState.selectedInstanceId,
-    });
+    const chosen =
+      pair?.mode === 'a'
+        ? [pair.a.tooth.id]
+        : pair?.mode === 'b'
+          ? [pair.b.tooth.id]
+          : selectionIds({
+              toothSelection: studyState.toothSelection,
+              selectedInstanceId: studyState.selectedInstanceId,
+            });
     const teeth = (studyState.toothInstances ?? []).filter(
       (t) => chosen.includes(t.id) && labelmapBuffers[t.groupId],
     );
@@ -4334,7 +4814,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       labels: groupIds.map((groupId) => ({
         groupId,
         words: cropVolume(
-          bytesToUint16Array(labelmapBuffers[groupId]),
+          readLabels(labelmapBuffers[groupId]),
           dims,
           box.start,
           box.shape,
@@ -4349,6 +4829,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       context: studyState.showSurroundingBone,
     });
   }, [
+    pair,
     app.prepared3D,
     app.volume,
     labelmapBuffers,
@@ -4382,8 +4863,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     ) : null;
   const reviewPanel = reviewOpen ? (
     <ToothReviewPanel
+      detector={detector}
+      comparison={comparison}
+      localSize={localSize}
+      multi={reviewMulti}
+      onMultiChange={setReviewMulti}
+      touch={compactLayout}
       state={studyState}
-      busy={separationBusy}
+      busy={separationBusy || !!detectorStatus}
       error={reviewError}
       onClose={() => setReviewOpen(false)}
       onSelect={(id, additive) => selectInstance(id, true, additive)}
@@ -4413,7 +4900,12 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onSplit={splitInstance}
       onMerge={(id) => mergeInstance(id)}
       onVisibility={(toothVisibility, showSurroundingBone) =>
-        setStudyState((c) => ({ ...c, toothVisibility, showSurroundingBone }))
+        setStudyState((c) => ({
+          ...c,
+          toothVisibility,
+          showSurroundingBone,
+          outlineComparison: undefined,
+        }))
       }
       onUndo={undoMaskEdit}
       onRedo={redoMaskEdit}
@@ -4423,9 +4915,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   ) : null;
   const dockedReviewPanel = reviewOpen ? (
     <ToothReviewPanel
+      detector={detector}
+      comparison={comparison}
+      localSize={localSize}
+      multi={reviewMulti}
+      onMultiChange={setReviewMulti}
       docked
       state={studyState}
-      busy={separationBusy}
+      busy={separationBusy || !!detectorStatus}
       error={reviewError}
       onClose={() => setReviewOpen(false)}
       onSelect={(id, additive) => selectInstance(id, true, additive)}
@@ -4455,7 +4952,12 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onSplit={splitInstance}
       onMerge={(id) => mergeInstance(id)}
       onVisibility={(toothVisibility, showSurroundingBone) =>
-        setStudyState((c) => ({ ...c, toothVisibility, showSurroundingBone }))
+        setStudyState((c) => ({
+          ...c,
+          toothVisibility,
+          showSurroundingBone,
+          outlineComparison: undefined,
+        }))
       }
       onUndo={undoMaskEdit}
       onRedo={redoMaskEdit}
@@ -4879,12 +5381,16 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                 variant="quiet"
                 size="sm"
                 className="my-1 shrink-0 text-sky-200"
+                disabled={savingCase}
                 onClick={() => void saveLocalProject()}
               >
                 {t('dental.viewer.saveCase')}
               </Button>
               {caseStatus && (
-                <span role="status" className="text-xs text-slate-300">
+                <span
+                  role="status"
+                  className="min-w-0 break-words text-xs text-slate-300"
+                >
                   {caseStatus}
                 </span>
               )}
@@ -4995,12 +5501,16 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           variant="quiet"
           size="sm"
           className="my-1 shrink-0 text-sky-200"
+          disabled={savingCase}
           onClick={() => void saveLocalProject()}
         >
           {t('dental.viewer.saveCase')}
         </Button>
         {caseStatus && (
-          <span role="status" className="text-xs text-slate-300">
+          <span
+            role="status"
+            className="min-w-0 break-words text-xs text-slate-300"
+          >
             {caseStatus}
           </span>
         )}
@@ -5031,18 +5541,20 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           </div>
         ) : null}
       </div>
-      <MobileDock
-        activeSheet={mobileSheet}
-        navigateActive={studyState.activeTool === 'crosshair'}
-        measureActive={measureMode !== 'off'}
-        contrastActive={studyState.activeTool === 'window-level'}
-        chartCount={studyState.toothFindings.length}
-        onNavigate={() => {
-          setTool('crosshair');
-          setMobileSheet(null);
-        }}
-        onSheetChange={setMobileSheet}
-      />
+      {!pair && (
+        <MobileDock
+          activeSheet={mobileSheet}
+          navigateActive={studyState.activeTool === 'crosshair'}
+          measureActive={measureMode !== 'off'}
+          contrastActive={studyState.activeTool === 'window-level'}
+          chartCount={studyState.toothFindings.length}
+          onNavigate={() => {
+            setTool('crosshair');
+            setMobileSheet(null);
+          }}
+          onSheetChange={setMobileSheet}
+        />
+      )}
 
       {mobileSheet ? (
         // Tap-away scrim over the image; the sheet itself covers the dock.

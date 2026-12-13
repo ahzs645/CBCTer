@@ -52,6 +52,14 @@ export function teethInGroup(
   });
 }
 
+export function toothExportIssue(
+  teeth: readonly ToothInstance[],
+): 'rejected' | 'duplicate' | null {
+  if (teeth.some((t) => t.review === 'rejected')) return 'rejected';
+  const numbers = teeth.flatMap((t) => t.fdi == null ? [] : [t.fdi]);
+  return new Set(numbers).size === numbers.length ? null : 'duplicate';
+}
+
 export function toothLabel(t: ToothInstance, index?: number): string {
   return t.fdi
     ? `Tooth ${t.fdi}`
@@ -472,6 +480,7 @@ export function overlappingTeeth(
     for (let j = i + 1; j < live.length; j++) {
       const a = live[i],
         b = live[j];
+      if (a.groupId !== b.groupId) continue;
       const shared = [0, 1, 2].reduce(
         (v, k) =>
           v *
@@ -517,12 +526,12 @@ export function cropVolume<T extends Int16Array | Uint16Array>(
   return out;
 }
 
-/** The teeth an "only selected" view shows: the multi-selection, else the focus. */
+/** Keep an explicit empty selection. Older cases stored only a focus. */
 export function selectionIds(state: {
   toothSelection?: string[];
   selectedInstanceId?: string;
 }): string[] {
-  return state.toothSelection?.length
+  return state.toothSelection !== undefined
     ? state.toothSelection
     : state.selectedInstanceId
       ? [state.selectedInstanceId]

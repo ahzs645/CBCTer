@@ -268,7 +268,7 @@ function parseHexColor(color: string): [number, number, number] {
   ];
 }
 
-function overlayShape(
+export function overlayShape(
   axis: VolumeAxis,
   dimensions: Vec3,
 ): Pick<SliceImage, 'width' | 'height'> {
@@ -283,7 +283,7 @@ function overlayShape(
   }
 }
 
-function overlayDisplayAspect(axis: VolumeAxis, spacing: Vec3): number {
+export function overlayDisplayAspect(axis: VolumeAxis, spacing: Vec3): number {
   const [spacingX, spacingY, spacingZ] = spacing;
   switch (axis) {
     case VolumeAxis.Axial:

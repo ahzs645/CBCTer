@@ -1,8 +1,10 @@
+import type { BlockIndex, ProjectBlock } from '../lib/project/projectBlocks';
 import type { ScanBinding } from '../lib/case/types';
 import Dexie, { type Table } from 'dexie';
 import type { ScanStudy, StudyState, ViewerPreset } from '../domain/types';
 
 export interface LocalProjectRecord {
+  packed?: BlockIndex;
   id: string;
   name: string;
   state: StudyState;
@@ -25,6 +27,7 @@ export interface CaseEditsRecord {
 export class CBCTerDexie extends Dexie {
   studies!: Table<ScanStudy, string>;
   presets!: Table<ViewerPreset, string>;
+  projectBlocks!: Table<ProjectBlock, string>;
   projects!: Table<LocalProjectRecord, string>;
   caseEdits!: Table<CaseEditsRecord, string>;
 
@@ -49,6 +52,7 @@ export class CBCTerDexie extends Dexie {
       projects: 'id, updatedAt',
       caseEdits: 'key, updatedAt',
     });
+    this.version(4).stores({ projectBlocks: 'hash' });
   }
 }
 

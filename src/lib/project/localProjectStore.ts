@@ -1,3 +1,4 @@
+import { prepareBlocks, unpackBlocks } from './projectBlocks';
 import type { ScanBinding } from '../case/types';
 import { db, type LocalProjectRecord } from '../../local-dexie/db';
 import { PROJECT_ARCHIVE_VERSION, type ProjectArchive } from './exportProject';
@@ -16,34 +17,84 @@ export interface LocalProjectInput {
 
 const LOCAL_PROJECT_ID = 'latest';
 
-export async function saveLatestProject({
-  state,
-  masks,
-  surfaces,
-  labelmaps = [],
-  predictions = [],
-  binding,
-}: LocalProjectInput): Promise<void> {
+export async function saveLatestProject(input: LocalProjectInput) {
+  const { state, binding } = input;
+  const previous = await db.transaction(
+    'r',
+    db.projects,
+    db.projectBlocks,
+    async () => {
+      const record = await db.projects.get(LOCAL_PROJECT_ID);
+      if (record?.packed) {
+        // Rebuild missing blocks from the open case on the next explicit save.
+        const present = new Set(
+          await db.projectBlocks.toCollection().primaryKeys(),
+        );
+        for (const hash of Object.keys(record.packed.sizes)) {
+          if (!present.has(hash)) delete record.packed.sizes[hash];
+        }
+      }
+      return record;
+    },
+  );
+  const { index, additions, rawBytes, storedBytes } = await prepareBlocks(
+    input,
+    previous?.packed,
+  );
   const now = Date.now();
-  const existing = await db.projects.get(LOCAL_PROJECT_ID);
   const record: LocalProjectRecord = {
     id: LOCAL_PROJECT_ID,
     name: state.study?.name ?? 'CBCTer project',
     state,
-    masks,
-    surfaces,
-    labelmaps,
-    predictions,
     binding,
-    createdAt: existing?.createdAt ?? now,
+    masks: [],
+    surfaces: [],
+    packed: index,
+    createdAt: previous?.createdAt ?? now,
     updatedAt: now,
   };
-  await db.projects.put(record);
+  // Only the 'latest' slot owns this table. Discard replaced blocks and commit
+  // the new index together. A quota error rolls the entire replacement back.
+  await db.transaction('rw', db.projects, db.projectBlocks, async () => {
+    const keys = new Set(await db.projectBlocks.toCollection().primaryKeys());
+    const incoming = new Set(additions.map((b) => b.hash));
+    if (
+      Object.keys(index.sizes).some(
+        (hash) => !keys.has(hash) && !incoming.has(hash),
+      )
+    ) {
+      throw new Error(
+        'Local storage changed during save. Retry saving this case.',
+      );
+    }
+    await db.projectBlocks.bulkDelete(
+      [...keys].filter((hash) => index.sizes[hash] === undefined),
+    );
+    await db.projectBlocks.bulkPut(additions);
+    await db.projects.put(record);
+  });
+  return { rawBytes, storedBytes, writtenBlocks: additions.length };
 }
 
 export async function loadLatestProject(): Promise<ProjectArchive | null> {
-  const record = await db.projects.get(LOCAL_PROJECT_ID);
-  if (!record) return null;
+  const snapshot = await db.transaction(
+    'r',
+    db.projects,
+    db.projectBlocks,
+    async () => {
+      const meta = await db.projects.get(LOCAL_PROJECT_ID);
+      if (!meta) return null;
+      return {
+        meta,
+        blocks: meta.packed ? await db.projectBlocks.toArray() : [],
+      };
+    },
+  );
+  if (!snapshot) return null;
+  const { meta, blocks } = snapshot;
+  const record = meta.packed
+    ? { ...meta, ...(await unpackBlocks(meta.packed, blocks)) }
+    : meta;
   return {
     manifest: {
       version: PROJECT_ARCHIVE_VERSION,

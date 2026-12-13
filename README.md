@@ -170,4 +170,6 @@ directly with the folder picker's archive support.
 
 ## Complete dental cases
 
+[Browser tooth review and storage](docs/browser-tooth-review.md) covers running the bundled detector, testing the optional June checkpoint, comparing outlines and restoring a local save.
+
 Use **Review teeth** for instance selection, FDI assignment, outline correction, split/merge and isolation. **Scan + analysis** exports the native scan together with masks, original predictions, notes, measurements and saved dental arches. See [dental case workflows and validation](docs/dental-case.md) for storage, alignment, desktop/mobile behavior and model requirements.
