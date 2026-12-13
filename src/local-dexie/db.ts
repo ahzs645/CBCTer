@@ -1,3 +1,5 @@
+import type { LibraryScan } from '../lib/project/libraryScan';
+import type { ResultBlock, SavedVersion } from '../lib/project/scanLibrary';
 import type { BlockIndex, ProjectBlock } from '../lib/project/projectBlocks';
 import type { ScanBinding } from '../lib/case/types';
 import Dexie, { type Table } from 'dexie';
@@ -27,6 +29,9 @@ export interface CaseEditsRecord {
 export class CBCTerDexie extends Dexie {
   studies!: Table<ScanStudy, string>;
   presets!: Table<ViewerPreset, string>;
+  savedScans!: Table<LibraryScan, string>;
+  caseVersions!: Table<SavedVersion, string>;
+  resultBlocks!: Table<ResultBlock, [string, string]>;
   projectBlocks!: Table<ProjectBlock, string>;
   projects!: Table<LocalProjectRecord, string>;
   caseEdits!: Table<CaseEditsRecord, string>;
@@ -53,6 +58,11 @@ export class CBCTerDexie extends Dexie {
       caseEdits: 'key, updatedAt',
     });
     this.version(4).stores({ projectBlocks: 'hash' });
+    this.version(5).stores({
+      savedScans: 'key',
+      caseVersions: 'id,scanKey,createdAt,[scanKey+createdAt]',
+      resultBlocks: '[scanKey+hash],scanKey',
+    });
   }
 }
 

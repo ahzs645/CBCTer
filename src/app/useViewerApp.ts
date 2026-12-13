@@ -1,7 +1,9 @@
 import type { CaseWorkspace } from '../lib/case/types';
 import type { Dispatch, SetStateAction } from 'react';
 import { prepareVolumeFor3D } from '../lib/volume';
-import type { ChunkedSession } from '../lib/import/chunked/session';
+import { savedSource } from '../lib/project/scanLibrary';
+import { isLightDevice } from '../lib/import/scanPackage';
+import { ChunkedSession } from '../lib/import/chunked/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IDLE_PROGRESS } from '../constants';
 import { loadVolumeFromFolder } from '../lib/import/load-volume';
@@ -79,6 +81,8 @@ export interface ViewerApp {
   sharedEdits: Record<string, string> | null;
   openSample: () => Promise<void>;
   openNifti: (file: File) => Promise<void>;
+  /** Stream a saved scan with the selected version of its results and edits. */
+  openSavedVersion: (id: string) => Promise<void>;
   /** Open a single ZIP: a vendor export zipped up, or a `.cbct.zip` package. */
   openArchive: (file: File) => Promise<void>;
   /** Reopen the current scan package at another resolution level. */
@@ -297,6 +301,45 @@ export function useViewerApp({
     }
   };
 
+  const openSavedVersion = async (id: string) => {
+    resetViewer();
+    const request = generation.current;
+    setProgress({
+      stage: ImportStage.Assembling,
+      detailKey: 'importStatus.progress.scanningSelectedFolder',
+      completed: 0,
+      total: 1,
+    });
+    try {
+      const session = new ChunkedSession(await savedSource(id));
+      const opened = await session.initialize((isLightDevice() ? 32 : 64) * 1024 * 1024);
+      if (request !== generation.current) {
+        session.dispose();
+        return;
+      }
+      activeSession.current = session;
+      setSourceLabel(opened.meta.scanId);
+      setVolume(opened);
+      setPrepared3D(prepareVolumeFor3D(opened));
+      setProgress({
+        stage: ImportStage.Ready,
+        detailKey: 'importStatus.progress.loadedScan',
+        detailValues: { scanId: opened.meta.scanId },
+        completed: 1,
+        total: 1,
+      });
+    } catch (error) {
+      if (request !== generation.current) return;
+      setIssue(makeImportIssue(error));
+      setProgress({
+        stage: ImportStage.Error,
+        detailKey: 'importStatus.progress.importFailed',
+        completed: 0,
+        total: 1,
+      });
+    }
+  };
+
   const openArchive = async (file: File) => {
     const opened = await loadSource({
       kind: ScanFolderSourceKind.FileList,
@@ -465,6 +508,7 @@ export function useViewerApp({
     sharedEdits,
     openSample,
     openNifti,
+    openSavedVersion,
     openArchive,
     openPackageLevel,
     updateCursor: viewer.updateCursor,

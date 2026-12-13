@@ -1,3 +1,4 @@
+import { initialStreamState, saveStreamVersion } from '../lib/project/scanLibrary';
 import {
   ChevronLeft,
   ChevronRight,
@@ -222,10 +223,14 @@ export default function ProgressiveViewerPage({
   const m = session.manifest,
     dimensions = m.volume.dimensions,
     spacing = m.volume.spacing;
-  const caseState = session.caseMetadata?.state;
+  const caseState = useMemo(() => initialStreamState(session), [session]);
+  const savedLibrary = 'blob' in session.source ? session.source.library : undefined;
   // Corrections to this read-only case: saved on this device per scan, and
   // the numbering swap and merges also travel in share links.
-  const editsKey = caseKey(m.volume.sha256, m.name);
+  const originalKey = caseKey(m.volume.sha256, m.name);
+  const editsKey = session.caseMetadata
+    ? originalKey + ':' + session.caseMetadata.manifest.studySha256
+    : originalKey;
   const linkEdits = useMemo(
     () =>
       app.sharedEdits
@@ -234,7 +239,7 @@ export default function ProgressiveViewerPage({
     [app.sharedEdits],
   );
   // Teeth the model missed, outlined by hand (plus one being outlined now).
-  const [addedTeeth, setAddedTeeth] = useState<AddedTooth[]>([]);
+  const [addedTeeth, setAddedTeeth] = useState<AddedTooth[]>(savedLibrary?.edits?.addedTeeth ?? []);
   const [draftTooth, setDraftTooth] = useState<
     (AddedTooth & { seed: Vec3; level: number; leaked: boolean }) | null
   >(null);
@@ -272,7 +277,7 @@ export default function ProgressiveViewerPage({
   );
   const rawTeeth = useMemo<ToothInstance[]>(
     () => [
-      ...(caseState?.toothInstances ?? []),
+      ...(caseState.toothInstances ?? []),
       ...shownAdded.map((tooth, k) => ({
         id: tooth.id,
         groupId: ADDED_GROUP,
@@ -285,14 +290,14 @@ export default function ProgressiveViewerPage({
         source: 'manual' as const,
       })),
     ],
-    [caseState?.toothInstances, shownAdded],
+    [caseState.toothInstances, shownAdded],
   );
   // Teeth the model cut in two (found below) can be shown as one tooth.
   const [splits, setSplits] = useState<
     Array<{ a: ToothInstance; b: ToothInstance; sharedMm2: number }>
   >([]);
   const [mergedPairs, setMergedPairs] = useState<Array<[string, string]>>(
-    () => linkEdits?.mergedPairs ?? [],
+    () => linkEdits?.mergedPairs ?? savedLibrary?.edits?.mergedPairs ?? [],
   );
   const teeth = useMemo(
     () => mergeTeethView(rawTeeth, mergedPairs),
@@ -336,7 +341,12 @@ export default function ProgressiveViewerPage({
     };
   }, [rawTeeth, dimensions, spacing, labelRegion]);
   // Layers: per-tooth visibility and colour, one opacity for all outlines.
-  const [hiddenTeeth, setHiddenTeeth] = useState<Set<string>>(new Set());
+  const [hiddenTeeth, setHiddenTeeth] = useState<Set<string>>(() =>
+    new Set(savedLibrary?.edits?.hiddenTeeth ?? teeth.filter(tooth =>
+      caseState.segmentGroups.find(group => group.id === tooth.groupId)
+        ?.segments.find(segment => segment.value === tooth.value)?.visible === false
+    ).map(tooth => tooth.id)),
+  );
   const [toothColors, setToothColors] = useState<Record<string, string>>({});
   const [outlineOpacity, setOutlineOpacity] = useState(1);
   const leftSign: 1 | -1 =
@@ -347,7 +357,7 @@ export default function ProgressiveViewerPage({
     () => computeDentalWindowPresets(app.volume!),
     [app.volume],
   );
-  const savedView = caseState?.caseView;
+  const savedView = caseState.caseView;
 
   // View state --------------------------------------------------------------
   const [cursor, setCursor] = useState<VolumeCursor>({
@@ -383,23 +393,23 @@ export default function ProgressiveViewerPage({
   // Teeth -------------------------------------------------------------------
   const initialTooth = teeth.find(
     (tooth) =>
-      tooth.id === caseState?.selectedInstanceId ||
+      tooth.id === caseState.selectedInstanceId ||
       (app.sharedTooth != null &&
         (linkEdits?.swapSides ? mirrorFdi(tooth.fdi) : tooth.fdi) ===
           app.sharedTooth),
   );
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    app.sharedTooth != null && initialTooth && !caseState?.toothSelection?.includes(initialTooth.id)
+    app.sharedTooth != null && initialTooth && !caseState.toothSelection?.includes(initialTooth.id)
       ? [initialTooth.id]
-      : (caseState?.toothSelection ?? (initialTooth ? [initialTooth.id] : [])),
+      : (caseState.toothSelection ?? (initialTooth ? [initialTooth.id] : [])),
   );
   const [focusId, setFocusId] = useState<string | null>(
     initialTooth?.id ?? null,
   );
   const [showMode, setShowMode] = useState<ToothShowMode>(
-    caseState?.toothVisibility ?? 'all',
+    caseState.toothVisibility ?? 'all',
   );
-  const [bone, setBone] = useState(caseState?.showSurroundingBone ?? false);
+  const [bone, setBone] = useState(caseState.showSurroundingBone ?? false);
   const [multi, setMulti] = useState(false);
   const mirrored = useMemo(
     () => numberingLooksMirrored(teeth, leftSign),
@@ -412,24 +422,30 @@ export default function ProgressiveViewerPage({
   const [editsFailed, setEditsFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadCaseEdits(editsKey).then((saved) => {
+    const source = savedLibrary
+      ? Promise.resolve(savedLibrary.edits ?? {})
+      : loadCaseEdits(editsKey, originalKey);
+    void source.then((saved) => {
       if (!live) return;
       if (!linkEdits) {
         if (saved.swapSides) setSwapSides(true);
         if (saved.mergedPairs?.length) setMergedPairs(saved.mergedPairs);
       }
       if (saved.addedTeeth?.length) setAddedTeeth(saved.addedTeeth);
-      if (saved.hiddenTeeth?.length)
+      if (saved.hiddenTeeth)
         setHiddenTeeth(new Set(saved.hiddenTeeth));
       if (saved.toothColors) setToothColors(saved.toothColors);
+      if (saved.outlineOpacity !== undefined) setOutlineOpacity(saved.outlineOpacity);
       setEditsReady(true);
     });
     return () => {
       live = false;
     };
-  }, [editsKey, linkEdits]);
+  }, [editsKey, originalKey, linkEdits, savedLibrary]);
   useEffect(() => {
-    if (!editsReady) return;
+    // A saved version is immutable. Only files opened outside the library
+    // get an automatic draft, so it cannot leak into a previous version.
+    if (!editsReady || savedLibrary) return;
     const timer = window.setTimeout(() => {
       saveCaseEdits(editsKey, {
         swapSides,
@@ -437,6 +453,7 @@ export default function ProgressiveViewerPage({
         addedTeeth,
         hiddenTeeth: [...hiddenTeeth],
         toothColors,
+        outlineOpacity,
       }).then(
         () => setEditsFailed(false),
         () => setEditsFailed(true),
@@ -445,12 +462,14 @@ export default function ProgressiveViewerPage({
     return () => window.clearTimeout(timer);
   }, [
     editsReady,
+    savedLibrary,
     editsKey,
     swapSides,
     mergedPairs,
     addedTeeth,
     hiddenTeeth,
     toothColors,
+    outlineOpacity,
   ]);
   const [isoResult, setIsoResult] = useState<{
     key: string;
@@ -631,7 +650,7 @@ export default function ProgressiveViewerPage({
   useEffect(() => {
     const abort = new AbortController();
     const groups = [
-      ...(caseState?.segmentGroups ?? []).filter(
+      ...(caseState.segmentGroups ?? []).filter(
         (g) =>
           g.visible &&
           session.caseMetadata?.manifest.layers.some(
@@ -711,7 +730,7 @@ export default function ProgressiveViewerPage({
                   color: instance?.id === focusId ? '#facc15' : ownColor,
                   opacity: Math.min(1, segment.opacity * outlineOpacity),
                   visible:
-                    segment.visible &&
+                    (instance !== undefined || segment.visible) &&
                     permitted &&
                     !(instance && hiddenTeeth.has(instance.id)) &&
                     !rejected.has(`${l.id}|${segment.value}`),
@@ -840,6 +859,33 @@ export default function ProgressiveViewerPage({
       record: StudyMeasurement;
     }>
   >([]);
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [versionMessage, setVersionMessage] = useState('');
+  const saveVersion = async () => {
+    if (!editsReady || savingVersion) return;
+    setSavingVersion(true);
+    setVersionMessage('');
+    try {
+      const result = await saveStreamVersion(session, {
+        ...caseState,
+        selectedInstanceId: focusId ?? undefined,
+        toothSelection: selectedIds,
+        toothVisibility: showMode,
+        showSurroundingBone: bone,
+        caseView: { cursor: [cursor.x, cursor.y, cursor.z], axis, windowLevel: wl, zoom, invert },
+        measurements: [...caseState.measurements, ...measurements.map(m => m.record)],
+      }, { swapSides, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity });
+      setVersionMessage(result.addedBytes
+        ? t('library.saved', { added: Math.ceil(result.addedBytes / 1024).toLocaleString() })
+        : t('library.unchanged'));
+    } catch (error) {
+      setVersionMessage(error instanceof Error && error.name === 'QuotaExceededError'
+        ? t('compare.quota')
+        : error instanceof Error ? error.message : t('dental.viewer.saveFailed'));
+    } finally {
+      setSavingVersion(false);
+    }
+  };
   const updateIndex = (a: VolumeAxis, index: number) =>
     setCursor((c) => {
       const limit =
@@ -964,7 +1010,10 @@ export default function ProgressiveViewerPage({
           showMode,
           bone,
           invert,
-          edits: { swapSides, mergedPairs, addedTeeth },
+          edits: {
+            swapSides, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth],
+            toothColors, outlineOpacity,
+          },
         },
       );
       session.setPreferredInstance(focusId ?? '');
@@ -1633,6 +1682,21 @@ export default function ProgressiveViewerPage({
       },
     );
 
+  const savedShapes = useMemo(() => caseState.measurements.flatMap((record) => {
+    if (!record?.visible || !record.plane || !Number.isFinite(record.value) ||
+        !record.points?.length || record.kind === 'density' ||
+        !record.points.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))) return [];
+    const plane = record.plane as VolumeAxis;
+    const index = record.points[0][plane === VolumeAxis.Axial ? 2 : plane === VolumeAxis.Coronal ? 1 : 0];
+    return [{ record, axis: plane, index: Math.round(index), shape: {
+      id: record.id,
+      kind: record.kind,
+      points: record.points.map(p => voxelToAxisPoint(plane, p, dimensions)),
+      label: `${record.value.toFixed(2)} ${record.unit}`,
+    }}];
+  }), [caseState.measurements, dimensions]);
+  const visibleMeasurements = [...savedShapes, ...measurements];
+
   // Case report (with a QR code for the share link) ----------------------------
   const openReport = () => {
     const reportWindow = window.open('', '_blank');
@@ -1671,7 +1735,7 @@ export default function ProgressiveViewerPage({
         voxelSize: formatSpacing(spacing),
       },
       snapshots,
-      measurements: measurements.map((item) => ({
+      measurements: visibleMeasurements.map((item) => ({
         name: item.record.name,
         value: item.shape.label ?? '',
         plane: t(`dental.views.${item.axis}`),
@@ -1692,7 +1756,7 @@ export default function ProgressiveViewerPage({
         note: t('dental.teethPanel.reportNote'),
         bookmarked: false,
       })),
-      caseNotes: caseState?.caseNotes ?? '',
+      caseNotes: caseState.caseNotes ?? '',
       disclaimer: t('dental.report.disclaimer'),
       shareUrl: shareLink ?? undefined,
       labels: {
@@ -1730,7 +1794,7 @@ export default function ProgressiveViewerPage({
       a,
       pending
         ? []
-        : measurements
+        : visibleMeasurements
             .filter((v) => v.axis === a && v.index === cursor[indexKey(a)])
             .map((v) => v.shape),
     ]),
@@ -1885,7 +1949,7 @@ export default function ProgressiveViewerPage({
           {
             axis: a,
             index: cursor[indexKey(a)],
-            record: createStudyMeasurement(`study_${m.name}`, {
+            record: createStudyMeasurement(caseState.study?.id ?? `study_${m.name}`, {
               kind: measurement.kind,
               name: t(`dental.teethPanel.measureName.${measurement.kind}`, {
                 n: v.length + 1,
@@ -2036,6 +2100,21 @@ export default function ProgressiveViewerPage({
     </>
   );
 
+  const saveToLibrary = (
+    <div className="space-y-1">
+      <button
+        type="button"
+        disabled={!editsReady || savingVersion || fullLoading}
+        onClick={() => void saveVersion()}
+        className="min-h-11 w-full rounded border border-sky-700 bg-sky-950 px-2.5 text-xs font-medium text-sky-200 hover:bg-sky-900 disabled:opacity-50"
+      >
+        {savingVersion ? t('compare.saving') : t('library.save')}
+      </button>
+      <p role="status" data-testid="save-status" className="break-words text-xs leading-4 text-slate-400">
+        {versionMessage || t('library.saveHint')}
+      </p>
+    </div>
+  );
   const teethPanel = teeth.length ? (
     <>
       {section(
@@ -2124,6 +2203,7 @@ export default function ProgressiveViewerPage({
               ? t('streaming.loadingFull')
               : t('dental.teethPanel.reviewEdit')}
           </button>
+          {saveToLibrary}
         </>,
       )}
       {section(
@@ -2247,7 +2327,7 @@ export default function ProgressiveViewerPage({
               name: nameOf(tooth),
               color:
                 toothColors[tooth.id] ??
-                caseState?.segmentGroups
+                caseState.segmentGroups
                   .find((g) => g.id === tooth.groupId)
                   ?.segments.find((seg) => seg.value === tooth.value)?.color ??
                 '#94a3b8',
@@ -2487,6 +2567,7 @@ export default function ProgressiveViewerPage({
         })}
       </p>
       {fullEditorButton}
+      {!teeth.length && saveToLibrary}
       <Hint more={t('streaming.advancedHint')} />
       <button
         type="button"
@@ -2684,7 +2765,7 @@ export default function ProgressiveViewerPage({
           </div>
           <p className="mt-2 text-[11px] text-slate-400">
             {t('dental.teethPanel.measurementCount', {
-              count: measurements.length,
+              count: visibleMeasurements.length,
             })}
           </p>
         </BottomSheet>

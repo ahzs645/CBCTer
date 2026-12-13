@@ -8,7 +8,14 @@ import {
   type ChunkedManifest,
 } from './manifest';
 export type PackageSourceDescriptor =
-  | { blob: Blob }
+  | {
+      blob: Blob;
+      library?: {
+        versionId: string;
+        files: Record<string, Blob>;
+        edits?: import('../../case/caseEdits').CaseEdits;
+      };
+    }
   | { url: string }
   | { files: Record<string, File> };
 export interface ChunkReadStats {
@@ -233,6 +240,22 @@ export async function openChunkedReader(
     if (entries.size !== index.length)
       throw new Error('Duplicate ZIP entries in scan package.');
     readEntry = async (name, expected) => {
+      const extra =
+        'blob' in descriptor ? descriptor.library?.files[name] : undefined;
+      if (
+        extra instanceof Blob &&
+        (name === 'study.json' ||
+          name.startsWith('analysis/') ||
+          name.startsWith('meshes/'))
+      ) {
+        if (
+          expected !== undefined
+            ? extra.size !== expected
+            : extra.size > 2 * 1024 * 1024
+        )
+          throw new Error('Invalid saved analysis file size.');
+        return new Uint8Array(await extra.arrayBuffer());
+      }
       const entry = entries.get(name);
       if (
         !entry ||
@@ -253,5 +276,10 @@ export async function openChunkedReader(
   const manifest = parseChunkedManifest(
     new TextDecoder().decode(await readEntry('cbct-scan.json')),
   );
+  if ('blob' in descriptor && descriptor.library) {
+    manifest.extensions = {
+      analysis: { version: 1, manifest: 'analysis/manifest.json' },
+    };
+  }
   return new ChunkedReader(manifest, readEntry, source, cacheBytes);
 }

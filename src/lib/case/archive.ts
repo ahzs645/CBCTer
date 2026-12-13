@@ -1,3 +1,4 @@
+import { readLabels } from './compareOutlines';
 import { translateStl } from './mesh';
 import { FDI_NUMBERS } from './teeth';
 import type { Zippable } from 'fflate';
@@ -125,22 +126,12 @@ export async function buildCaseFiles(
     ...(workspace.labelmaps ?? []).map((v) => ({
       ...v,
       role: 'labels' as const,
-      words: new Uint16Array(
-        v.data.buffer.slice(
-          v.data.byteOffset,
-          v.data.byteOffset + v.data.byteLength,
-        ) as ArrayBuffer,
-      ),
+      words: readLabels(v.data),
     })),
     ...(workspace.predictions ?? []).map((v) => ({
       ...v,
       role: 'prediction' as const,
-      words: new Uint16Array(
-        v.data.buffer.slice(
-          v.data.byteOffset,
-          v.data.byteOffset + v.data.byteLength,
-        ) as ArrayBuffer,
-      ),
+      words: readLabels(v.data),
     })),
   ];
   if (new Set(inputs.map((v) => v.id)).size !== inputs.length)

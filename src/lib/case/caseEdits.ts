@@ -27,6 +27,7 @@ export interface CaseEdits {
   addedTeeth?: AddedTooth[];
   hiddenTeeth?: string[];
   toothColors?: Record<string, string>;
+  outlineOpacity?: number;
 }
 
 /** A stable key for a scan package: the hash of its voxel data. */
@@ -40,6 +41,7 @@ export function hasEdits(edits: CaseEdits) {
     edits.mergedPairs?.length ||
     edits.addedTeeth?.length ||
     edits.hiddenTeeth?.length ||
+    (edits.outlineOpacity !== undefined && edits.outlineOpacity !== 1) ||
     (edits.toothColors && Object.keys(edits.toothColors).length),
   );
 }
@@ -68,6 +70,12 @@ function sanitize(value: unknown): CaseEdits {
     );
   if (Array.isArray(v.hiddenTeeth))
     out.hiddenTeeth = v.hiddenTeeth.filter((id) => typeof id === 'string');
+  if (
+    typeof v.outlineOpacity === 'number' &&
+    v.outlineOpacity >= 0 &&
+    v.outlineOpacity <= 2
+  )
+    out.outlineOpacity = v.outlineOpacity;
   if (v.toothColors && typeof v.toothColors === 'object')
     out.toothColors = Object.fromEntries(
       Object.entries(v.toothColors as Record<string, unknown>).filter(
@@ -77,10 +85,23 @@ function sanitize(value: unknown): CaseEdits {
   return out;
 }
 
-export async function loadCaseEdits(key: string): Promise<CaseEdits> {
+export async function loadCaseEdits(
+  key: string,
+  legacyKey?: string,
+): Promise<CaseEdits> {
   try {
     const { db } = await import('../../local-dexie/db');
-    const record = await db.caseEdits.get(key);
+    let record = await db.caseEdits.get(key);
+    if (!record && legacyKey && legacyKey !== key) {
+      // Claim a pre-versioned draft once, without applying it to later runs.
+      record = await db.transaction('rw', db.caseEdits, async () => {
+        const older = await db.caseEdits.get(legacyKey);
+        if (!older) return;
+        await db.caseEdits.put({ ...older, key });
+        await db.caseEdits.delete(legacyKey);
+        return older;
+      });
+    }
     return sanitize(record?.edits);
   } catch {
     return {};

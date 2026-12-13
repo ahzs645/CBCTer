@@ -12,6 +12,7 @@ import {
   readLabels,
 } from '../lib/case/compareOutlines';
 import type { CompareControls } from '../components/dental/OutlineComparison';
+import { selectModelResult } from '../lib/project/modelExport';
 import { ToothReviewPanel } from '../components/dental/ToothReviewPanel';
 import { mergeModelResult } from '../lib/case/importModelResult';
 import { isLightDevice } from '../lib/import/scanPackage';
@@ -172,8 +173,13 @@ import {
   loadLatestProject,
   projectArchiveName,
   readProjectArchive,
-  saveLatestProject,
+  type ProjectArchive,
 } from '../lib/project';
+import {
+  latestForVolume,
+  openVersionWorkspace,
+  saveEditorVersion,
+} from '../lib/project/scanLibrary';
 import {
   countMaskVoxels,
   extractLabelmapOverlayImage,
@@ -1431,19 +1437,32 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             edits: corrections,
           });
           const changed = new Set(applied.changedGroups);
+          const hidden = new Set(corrections.hiddenTeeth);
+          const styled = (group: StudyState['segmentGroups'][number]) => ({
+            ...group,
+            segments: group.segments.map(segment => {
+              const tooth = applied.instances.find(t => t.groupId === group.id && t.value === segment.value);
+              return {
+                ...segment,
+                color: (tooth && corrections.toothColors?.[tooth.id]) ?? segment.color,
+                visible: tooth && corrections.hiddenTeeth ? !hidden.has(tooth.id) : segment.visible,
+                opacity: Math.min(1, segment.opacity * (corrections.outlineOpacity ?? 1)),
+              };
+            }),
+          });
           restored = {
             ...restored,
             state: {
               ...restored.state,
               toothInstances: applied.instances,
               segmentGroups: restored.state.segmentGroups.map((group) => {
-                if (!changed.has(group.id)) return group;
+                if (!changed.has(group.id)) return styled(group);
                 const values = new Set(
                   applied.instances
                     .filter((t) => t.groupId === group.id)
                     .map((t) => t.value),
                 );
-                return {
+                return styled({
                   ...group,
                   segments: [
                     ...group.segments.filter((seg) => values.has(seg.value)),
@@ -1457,7 +1476,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                         }),
                       ),
                   ],
-                };
+                });
               }),
             },
             labelmaps: (restored.labelmaps ?? []).map((m) =>
@@ -3272,10 +3291,10 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
-  const exportProject = async () => {
+  const exportProject = async (modelId?: string) => {
     const volume = app.volume;
     if (!volume) return;
-    const surfaces = await Promise.all(
+    const surfaces = modelId ? [] : await Promise.all(
       studyState.surfaces
         .map((surface) => {
           const blob = surfaceBlobs[surface.id];
@@ -3288,7 +3307,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         })),
     );
 
-    const archive = await buildProjectArchive({
+    const input = {
       binding: await bindVolume(volume),
       predictions,
       state: stateWithView,
@@ -3305,11 +3324,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         ...labelmapBuffers,
       }).map(([id, data]) => ({ id, data })),
       surfaces,
-    });
+    };
+    const archive = await buildProjectArchive(modelId ? selectModelResult(input, modelId) : input);
     const url = URL.createObjectURL(archive);
     const link = document.createElement('a');
     link.href = url;
-    link.download = projectArchiveName(studyState);
+    link.download = modelId
+      ? `model-${(studyState.analysisModels?.findIndex(m => m.id === modelId) ?? 0) + 1}.cbcter.zip`
+      : projectArchiveName(studyState);
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -3348,7 +3370,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   };
 
   const applyProjectArchive = async (
-    archive: Awaited<ReturnType<typeof readProjectArchive>>,
+    archive: Omit<ProjectArchive, 'manifest'> & {
+      manifest: Pick<ProjectArchive['manifest'], 'state' | 'binding'>;
+    },
   ) => {
     const volume = app.volume;
     if (!volume) return;
@@ -3505,7 +3529,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       })),
     );
     if (!app.volume) return;
-    return saveLatestProject({
+    if (app.volume.meta.packageLevel === 'half' && app.volume.meta.packageLevels?.some(l => l.id === 'full'))
+      throw new Error(t('library.needFull'));
+    return saveEditorVersion(app.volume, {
       binding: await bindVolume(app.volume),
       predictions,
       labelmaps: Object.entries({
@@ -3537,8 +3563,8 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       const kb = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString();
       setLocalSize(
         t('compare.storage', {
-          stored: kb(result.storedBytes),
-          raw: kb(result.rawBytes),
+          scan: kb(result.version.scanBytes),
+          added: kb(result.addedBytes),
         }),
       );
     } catch (e) {
@@ -3555,6 +3581,25 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   };
   const restoreLocalProject = async () => {
     try {
+      const volume = app.volume;
+      if (!volume) return;
+      const version = await latestForVolume(volume);
+      if (version && appRef.current.volume === volume) {
+        const native = volume.native?.metadata;
+        if (version.hasStreamEdits || volume.meta.sourceOffset?.some(n => n !== 0) ||
+            (native && (!sameVec3(native.dimensions, volume.meta.dimensions) ||
+                        !sameVec3(native.spacing, volume.meta.spacing)))) {
+          await app.openSavedVersion(version.id);
+          return;
+        }
+        const data = await openVersionWorkspace(version.id, volume);
+        await applyProjectArchive({
+          ...data,
+          manifest: { state: data.state, binding: data.binding },
+          labelmaps: data.labelmaps ?? [],
+        });
+        return;
+      }
       const archive = await loadLatestProject();
       if (!archive) throw new Error(t('dental.viewer.nothingSaved'));
       await applyProjectArchive(archive);
@@ -4891,6 +4936,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onChange={changeTooth}
       onCorrect={editInstance}
       onNewTooth={newManualTooth}
+      onExportAnalysis={exportProject}
       onImportModel={(file) => void importModelResult(file)}
       onAnatomy={(variant) => void runFullAnatomy(variant)}
       anatomyBusy={anatomyRunning}
@@ -4943,6 +4989,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onChange={changeTooth}
       onCorrect={editInstance}
       onNewTooth={newManualTooth}
+      onExportAnalysis={exportProject}
       onImportModel={(file) => void importModelResult(file)}
       onAnatomy={(variant) => void runFullAnatomy(variant)}
       anatomyBusy={anatomyRunning}

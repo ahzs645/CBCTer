@@ -51,6 +51,7 @@ interface Props {
   onCorrect: (erase: boolean) => void;
   onNewTooth: () => void;
   onImportModel: (file: File) => void;
+  onExportAnalysis: (modelId?: string) => Promise<void>;
   onAnatomy: (variant: DentalSegVariantId) => void;
   anatomyBusy: boolean;
   onCancelAnatomy: () => void;
@@ -111,6 +112,20 @@ export function ToothReviewPanel(p: Props) {
           (pair.a.id === b.id && pair.b.id === a.id),
       ),
   );
+  const [run, setRun] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const exportAnalysis = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      await p.onExportAnalysis(run || undefined);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : t('dental.viewer.saveFailed'));
+    } finally {
+      setExporting(false);
+    }
+  };
   const [model, setModel] = useState<DentalSegVariantId>('full');
   const [source, setSource] = useState(
       p.state.activeSegmentGroupId ?? p.state.activeMaskId ?? '',
@@ -500,6 +515,26 @@ export function ToothReviewPanel(p: Props) {
           />
         </section>
       ) : null}
+      <section className="space-y-2">
+        <label className="block text-xs text-slate-300">
+          {t('library.choose')}
+          <select
+            className="mt-1 min-h-11 w-full truncate rounded border border-slate-700 bg-slate-950 px-2"
+            value={run}
+            onChange={e => setRun(e.target.value)}
+          >
+            <option value="">{t('library.everything')}</option>
+            {p.state.analysisModels?.map((m, i) => (
+              <option key={m.id} value={m.id}>{i + 1} · {m.name}</option>
+            ))}
+          </select>
+        </label>
+        <button className={`${button} w-full`} disabled={exporting || p.busy} onClick={() => void exportAnalysis()}>
+          {exporting ? t('compare.saving') : t('library.analysis')}
+        </button>
+        <p className="text-xs text-slate-400">{t('library.exportHint')}</p>
+        {exportError && <p role="alert" className="text-xs text-rose-300">{exportError}</p>}
+      </section>
       <details
         open={!teeth.length}
         className="rounded border border-slate-800 p-2"

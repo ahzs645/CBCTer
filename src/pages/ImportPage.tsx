@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ViewerApp } from '../app/useViewerApp';
 import logoUrl from '../assets/voxel-viewer-logo.svg';
+import { SavedScans } from '../components/SavedScans';
 import { Button } from '../components/Button';
 import { FolderPicker } from '../components/FolderPicker';
 import { ImportStatus } from '../components/ImportStatus';
@@ -264,6 +265,8 @@ export default function ImportPage({ app }: ImportPageProps) {
               </div>
             </div>
           </section>
+
+          <SavedScans onOpen={app.openSavedVersion} busy={app.busy} />
 
           {recentCases.length ? (
             <section

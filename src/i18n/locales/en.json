@@ -1,4 +1,27 @@
 {
+  "library": {
+    "title": "Saved scans",
+    "hint": "This browser keeps one scan with separate versions of your results and edits. Clearing site data removes them. Export important cases for backup.",
+    "sizes": "Scan {{size}} · Results {{results}} · Versions {{n}}",
+    "version": "Saved version",
+    "option": "v{{n}} · {{date}} · {{models}}",
+    "manual": "Study",
+    "details": "{{reviewed}} of {{total}} outlines reviewed · Added {{added}}",
+    "open": "Open version",
+    "delete": "Delete scan",
+    "download": "Download scan only",
+    "confirm": "Delete “{{name}}” and all its saved versions from this browser? This cannot be undone.",
+    "error": "Could not access the saved scan.",
+    "save": "Save to library",
+    "saveHint": "Keeps the full scan once in this browser. Each change saves a new version.",
+    "saved": "Version saved · {{added}} KiB of new results",
+    "unchanged": "Already saved · no changes",
+    "needFull": "Open the full resolution scan before saving it to the library.",
+    "choose": "Results to export",
+    "everything": "All results and edits",
+    "exportHint": "A single run includes its original predictions and edits. The scan stays separate.",
+    "analysis": "Export analysis only"
+  },
   "compare": {
     "title": "Compare outlines",
     "region": "Region {{value}}",
@@ -16,9 +39,9 @@
     "iou": "Voxel counts · {{value}}% overlap (IoU)",
     "jump": "Largest difference on axial slices",
     "keep": "Accept & save {{side}}",
-    "saveHint": "Isolates the accepted outline and replaces the local save. Both model results stay in this case.",
+    "saveHint": "Isolates the accepted outline and saves a version with both results. Earlier versions stay available.",
     "saving": "Saving…",
-    "storage": "Last local save · layers reduced from {{raw}} KiB to {{stored}} KiB",
+    "storage": "Last local save · shared scan {{scan}} KiB · new results {{added}} KiB",
     "quota": "Storage full. Download Scan + analysis to keep your work."
   },
   "detector": {

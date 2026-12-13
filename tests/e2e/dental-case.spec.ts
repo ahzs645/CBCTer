@@ -11,7 +11,7 @@ import {
 } from '../../src/lib/case/archive';
 import { sha256 } from '../../src/lib/import/chunked/codec';
 import { readFile } from 'node:fs/promises';
-import { buildProjectArchive } from '../../src/lib/project/exportProject';
+import { buildProjectArchive, readProjectArchive } from '../../src/lib/project/exportProject';
 let root: string, fixturePath: string, modelPath: string, rawHash: string, predictionHash: string;
 test.beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'cbcter-case-'));
@@ -170,6 +170,92 @@ for (const mobile of [false, true]) {
       viewport: mobile
         ? { width: 390, height: 844 }
         : { width: 1280, height: 900 },
+    });
+    test('library stores one scan and reopens independent versions of outlines and edits', async ({ page }) => {
+      test.setTimeout(120000);
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      const status = page.getByTestId('save-status');
+      const rows = page.getByTestId('saved-scan');
+      const versions = rows.getByLabel('Saved version');
+      const openVersion = async (index: number) => {
+        await page.goto('/');
+        await expect(rows).toHaveCount(1);
+        await expect(versions.locator('option')).toHaveCount(2);
+        await versions.selectOption({ index });
+        await button('Open version').click();
+        await expect(page.getByTestId('streaming-status')).toHaveText('Full-resolution slices');
+        await openTeeth(page, mobile);
+      };
+      await openCase(page);
+      await openTeeth(page, mobile);
+      await button('All teeth').click();
+      await page.getByLabel('Show surrounding bone').uncheck();
+      await button('Save to library').click();
+      await expect(status).toContainText('Version saved');
+      await button('Save to library').click();
+      await expect(status).toContainText('Already saved');
+      await button('Layers').click();
+      const opacity = page.getByLabel('Outline opacity', { exact: true });
+      const colour = page.locator('input[type=color]').first();
+      await opacity.press('ArrowLeft');
+      await colour.fill('#396fba');
+      await button('Hide all outlines').click();
+      await page.getByLabel('Show surrounding bone').check();
+      await button('Save to library').click();
+      await expect(status).toContainText('Version saved');
+      await openVersion(1);
+      await expect(opacity).toHaveValue('1');
+      await expect(colour).not.toHaveValue('#396fba');
+      await expect(button('Hide all outlines')).toBeVisible();
+      await expect(page.getByLabel('Show surrounding bone')).not.toBeChecked();
+      await openVersion(0);
+      await expect(opacity).toHaveValue('0.95');
+      await expect(colour).toHaveValue('#396fba');
+      await expect(button('Show all outlines')).toBeVisible();
+      await expect(page.getByLabel('Show surrounding bone')).toBeChecked();
+      await button('Review and edit teeth').click();
+      await button('Review teeth').click();
+      const panel = page.getByRole('region', { name: 'Tooth review' });
+      await panel.getByText('Add or propose outlines', { exact: true }).click();
+      await panel.getByLabel('Import model result', { exact: true }).setInputFiles(modelPath);
+      await expect(panel.getByLabel('Selected tooth instance').locator('option')).toHaveCount(5);
+      await button('Close tooth review').click();
+      await button('Save case locally').click();
+      await expect(page.getByText('Case saved on this device.', { exact: true })).toBeVisible();
+      await page.goto('/');
+      await expect(rows).toHaveCount(1);
+      await expect(versions.locator('option')).toHaveCount(3);
+      await expect(versions.locator('option').first()).toContainText('Imported test model');
+      const scanDownload = page.waitForEvent('download');
+      await button('Download scan only').click();
+      const scanOnly = await openChunkedReader({
+        blob: new Blob([new Uint8Array(await readFile(await (await scanDownload).path()))]),
+      });
+      expect(scanOnly.manifest.volume.sha256).toEqual(rawHash);
+      expect(await readCaseMetadata(scanOnly)).toBeFalsy();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await button('Open version').click();
+      await expect(page.getByTestId('streaming-status')).toHaveText('Full-resolution slices');
+      await reviewAndEdit(page, mobile);
+      await button('Review teeth').click();
+      await expect(panel.getByLabel('Selected tooth instance').locator('option')).toHaveCount(5);
+      await panel.getByLabel('Results to export').selectOption({index:2});
+      const resultDownload = page.waitForEvent('download');
+      await button('Export analysis only').click();
+      const data = new Uint8Array(await readFile(await (await resultDownload).path()));
+      const model = await readProjectArchive(new File([data], 'model.cbcter.zip'));
+      expect(model.manifest.state.analysisModels?.map(m => m.name)).toEqual(['Imported test model']);
+      expect(model.manifest.binding?.sha256).toBe(rawHash);
+      expect(model.predictions).toHaveLength(1);
+      expect(await sha256(model.predictions![0].data)).toBe(predictionHash);
+      expect(model.manifest.state.caseNotes).toBe('');
+      await page.goto('/');
+      page.once('dialog', dialog=>dialog.dismiss());
+      await button('Delete scan').click();
+      await expect(rows).toHaveCount(1);
+      page.once('dialog', dialog=>dialog.accept());
+      await button('Delete scan').click();
+      await expect(rows).toHaveCount(0);
     });
     test('keeps the isolated set in the editor and checks STL eligibility across models', async ({
       page,
@@ -619,29 +705,27 @@ for (const mobile of [false, true]) {
           request.onerror = () => reject(request.error);
         });
         const record = await new Promise<{
-          packed: {
-            files: {
-              labelmaps: { id: string }[];
-              predictions: { id: string }[];
-            };
-          };
-          state: { toothInstances: { id: string }[]; surfaces: unknown[] };
-          binding: { sha256: string };
+          labelmapIds: string[];
+          predictionCount: number;
+          toothCount: number;
+          surfaceCount: number;
+          scanKey: string;
         }>((resolve, reject) => {
           const request = db
-            .transaction('projects')
-            .objectStore('projects')
-            .get('latest');
-          request.onsuccess = () => resolve(request.result);
+            .transaction('caseVersions')
+            .objectStore('caseVersions')
+            .index('createdAt')
+            .openCursor(null, 'prev');
+          request.onsuccess = () => resolve(request.result?.value);
           request.onerror = () => reject(request.error);
         });
         db.close();
         return {
-          labelmapIds: record.packed.files.labelmaps.map((v) => v.id),
-          predictionCount: record.packed.files.predictions.length,
-          toothCount: record.state.toothInstances.length,
-          surfaceCount: record.state.surfaces.length,
-          scanHash: record.binding.sha256,
+          labelmapIds: record.labelmapIds,
+          predictionCount: record.predictionCount,
+          toothCount: record.toothCount,
+          surfaceCount: record.surfaceCount,
+          scanHash: record.scanKey.split('/')[0],
         };
       });
       expect(saved.labelmapIds).toHaveLength(4);
