@@ -1,11 +1,9 @@
 import {
   Camera,
-  Grid3x3,
   PanelBottomClose,
   PanelBottomOpen,
   PanelRightClose,
   PanelRightOpen,
-  Ratio,
   RotateCcw,
   SlidersHorizontal,
   Smile,
@@ -41,13 +39,13 @@ import {
   type VolumeViewport3DLabels,
 } from '../labels';
 
-const VIEW_PRESETS: { id: VolumeViewPreset; label: string }[] = [
-  { id: 'front', label: 'F' },
-  { id: 'back', label: 'Bk' },
-  { id: 'left', label: 'L' },
-  { id: 'right', label: 'R' },
-  { id: 'top', label: 'T' },
-  { id: 'bottom', label: 'Bo' },
+const VIEW_PRESETS: VolumeViewPreset[] = [
+  'front',
+  'back',
+  'left',
+  'right',
+  'top',
+  'bottom',
 ];
 
 type Preset = 'natural' | 'glass' | 'skin' | 'surface' | 'xray' | 'densest';
@@ -67,14 +65,6 @@ const presetOf = (options: Partial<VolumeRenderOptions>) =>
       (options.renderStyle !== 'lit' ||
         RENDER_PRESETS[key].look === (options.look ?? 'natural')),
   );
-
-function formatVolumeInfo(volume: PreparedVolumeFor3D): string {
-  const dimensions = volume.dimensions.join('x');
-  const extent = volume.dimensions.map((size, index) =>
-    Math.round(size * (volume.spacing[index] || 1)),
-  );
-  return `${dimensions} voxels · ${extent.join('x')} mm`;
-}
 
 interface VolumeViewport3DProps {
   volume: PreparedVolumeFor3D | null;
@@ -134,7 +124,6 @@ export const VolumeViewport3D = memo(
   const instanceRef = useRef<ThreePreviewInstance | null>(null);
   const cursorRef = useRef<VolumeCursor | null>(null);
   const [error, setError] = useState(false);
-  const [fps, setFps] = useState<number | null>(null);
   const [contextStatus, setContextStatus] =
     useState<'ok' | 'lost' | 'restored'>('ok');
   const [planesVisible, setPlanesVisible] = useState(false);
@@ -186,18 +175,12 @@ export const VolumeViewport3D = memo(
     link.click();
   };
 
-  const volumeInfo = volume
-    ? formatVolumeInfo(volume)
-    : labels.preparingVolume;
-
-  const runtimeInfo =
-    contextStatus === 'lost'
+  // Only what someone can act on: loading, or a lost graphics context.
+  const notice = !volume
+    ? labels.preparingVolume
+    : contextStatus === 'lost'
       ? labels.contextLost
-      : contextStatus === 'restored'
-        ? labels.contextRestored
-        : fps === null
-          ? labels.fpsIdle
-          : labels.fps(fps);
+      : null;
 
   const handleObjImport = async (
     event: ChangeEvent<HTMLInputElement>,
@@ -306,7 +289,6 @@ export const VolumeViewport3D = memo(
       resizeObserver = null;
 
       void createThreePreview(host, volume, {
-        onFpsChange: setFps,
         onContextStatusChange: setContextStatus,
       })
         .then((instance) => {
@@ -355,7 +337,6 @@ export const VolumeViewport3D = memo(
       resizeObserver?.disconnect();
       instanceRef.current = null;
       cleanup();
-      setFps(null);
       setContextStatus('ok');
     };
   }, [volume]);
@@ -391,20 +372,24 @@ export const VolumeViewport3D = memo(
             flushTop ? 'top-2' : 'top-14',
           )}
         >
-          <div className="flex items-center gap-0.5 rounded-lg bg-slate-950/70 p-1 ring-1 ring-white/10">
+          <div
+            className="flex flex-wrap items-center gap-0.5 self-start rounded-lg bg-slate-950/70 p-1 ring-1 ring-white/10"
+            role="group"
+            aria-label={labels.viewFrom}
+          >
             {VIEW_PRESETS.map((view) => (
               <button
-                key={view.id}
+                key={view}
                 type="button"
-                title={view.id}
-                onClick={() => instanceRef.current?.setView(view.id)}
+                onClick={() => instanceRef.current?.setView(view)}
                 className="touch-target rounded px-1.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
               >
-                {view.label}
+                {labels.views[view]}
               </button>
             ))}
             <button
               type="button"
+              aria-label={labels.resetView}
               title={labels.resetView}
               onClick={() => instanceRef.current?.resetView()}
               className="touch-target rounded px-1.5 py-1 text-slate-300 transition hover:bg-slate-800"
@@ -447,24 +432,6 @@ export const VolumeViewport3D = memo(
                 {labels.colorTeeth}
               </Button>
             ) : null}
-            <Button
-              variant="overlay"
-              size="sm"
-              aria-label={labels.snapshot}
-              title={labels.snapshot}
-              onClick={downloadSnapshot}
-            >
-              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-            <Button
-              variant="overlay"
-              size="sm"
-              aria-label={labels.importObj}
-              title={labels.importObj}
-              onClick={() => objInputRef.current?.click()}
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
           </div>
           {panelOpen ? (
             <div className="w-56 space-y-2.5 rounded-lg bg-slate-950/85 p-2.5 ring-1 ring-white/10">
@@ -511,38 +478,50 @@ export const VolumeViewport3D = memo(
                 />
               </label>
               )}
-              <button
-                type="button"
-                onClick={() => setGridVisible((visible) => !visible)}
-                className={cn(
-                  'flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-xs transition',
-                  gridVisible
-                    ? 'border-sky-500 bg-sky-500/10 text-sky-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800',
-                )}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {labels.grid}
-                </span>
-              </button>
+              {(
+                [
+                  [planesVisible, setPlanesVisible, labels.planes],
+                  [gridVisible, setGridVisible, labels.grid],
+                ] as const
+              ).map(([on, set, label]) => (
+                <label
+                  key={label}
+                  className="flex min-h-7 touch-target items-center gap-2 text-xs text-slate-300"
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-sky-400"
+                    checked={on}
+                    onChange={(event) => set(event.target.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+              <div className="grid gap-1.5">
+                <Button variant="overlay" size="sm" onClick={downloadSnapshot}>
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  {labels.snapshot}
+                </Button>
+                <Button
+                  variant="overlay"
+                  size="sm"
+                  onClick={() => objInputRef.current?.click()}
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {labels.importObj}
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>
-        <div
-          className={cn(
-            flushTop ? 'top-2' : 'top-14',
-            'absolute right-2 hidden max-w-[min(24rem,calc(100%-1rem))] rounded xl:block bg-slate-950/75 px-2 py-1 text-right font-mono text-[11px] leading-4 text-slate-300 ring-1 ring-white/10',
-            contextStatus === 'lost' ? 'text-rose-200 ring-rose-400/30' : null,
-            contextStatus === 'restored' ? 'text-sky-200 ring-sky-400/30' : null,
-          )}
-        >
-          <div>{volumeInfo}</div>
-          <div className="text-slate-500">
-            {runtimeInfo}
-            {objMeshes.length > 0 ? ` · ${labels.objCount(objMeshes.length)}` : ''}
+        {notice ? (
+          <div
+            role="status"
+            className="absolute bottom-2 left-2 rounded bg-slate-950/75 px-2 py-1 text-[11px] text-slate-300 ring-1 ring-white/10"
+          >
+            {notice}
           </div>
-        </div>
+        ) : null}
         <div className="pointer-events-auto absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-center gap-1 sm:inset-x-auto sm:right-2 sm:justify-end">
           {onAxisViewsVisibleChange ? (
           <Button
@@ -592,24 +571,6 @@ export const VolumeViewport3D = memo(
             </span>
           </Button>
           ) : null}
-          <Button
-            variant="overlay"
-            size="sm"
-            className="min-w-0 flex-1 sm:flex-none"
-            onClick={() => setPlanesVisible((current) => !current)}
-          >
-            <Ratio className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="sm:hidden">
-              {planesVisible
-                ? labels.planes.hideShort
-                : labels.planes.showShort}
-            </span>
-            <span className="hidden sm:inline">
-              {planesVisible
-                ? labels.planes.hideLong
-                : labels.planes.showLong}
-            </span>
-          </Button>
         </div>
       </div>
       {error ? (

@@ -417,9 +417,12 @@ export function ToothFocusView(props: ToothFocusProps) {
                 (v) => String(v),
               )}
               <section className="rounded border border-slate-800 p-2 text-xs">
-                <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                  {tr('dental.focus.darkTitle')}
-                </h3>
+                <div className="mb-1 flex flex-wrap items-center gap-x-1">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    {tr('dental.focus.darkTitle')}
+                  </h3>
+                  <Hint more={tr('dental.focus.disclaimer')} />
+                </div>
                 {!areas ? (
                   <p role="status" className="text-slate-400">
                     {tr('dental.focus.checking')}
@@ -467,9 +470,11 @@ export function ToothFocusView(props: ToothFocusProps) {
                         {tr('dental.focus.noAreas')}
                       </p>
                     )}
-                    <Hint className="mt-1" more={tr('dental.focus.disclaimer')}>
-                      {tr('dental.focus.disclaimerShort')}
-                    </Hint>
+                    {focal.length ? (
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {tr('dental.focus.disclaimerShort')}
+                      </p>
+                    ) : null}
                   </>
                 )}
               </section>

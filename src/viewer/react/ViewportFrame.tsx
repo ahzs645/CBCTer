@@ -31,7 +31,7 @@ export function ViewportFrame({
         className,
       )}
     >
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 bg-gradient-to-b from-slate-950/92 via-slate-950/68 to-transparent px-3 py-2">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 bg-gradient-to-b from-slate-950/92 via-slate-950/68 to-transparent px-3 py-2">
         <div className="space-y-0.5">
           <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
           {subtitle ? (

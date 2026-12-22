@@ -391,8 +391,8 @@ Streamed cases are read-only packages, so corrections are kept on the device
 per scan (IndexedDB, keyed by the scan's hash): the numbering swap, split
 teeth treated as one, layer colours and visibility, and hand-added teeth.
 The swap and merges also travel in share links (`&swap=1&merge=a~b`), so a
-recipient sees the same numbering. **Review and edit teeth** (the full
-editor) bakes them into the label volume (`lib/case/applyCorrections.ts`), so
+recipient sees the same numbering. **Full editor**
+bakes them into the label volume (`lib/case/applyCorrections.ts`), so
 they can be saved with the case.
 
 ### Add a missing tooth
@@ -551,6 +551,18 @@ What changed:
 
 The full editor on a phone was measured with the small test sample: phones
 refuse to open this 512³ case fully, on purpose, because of memory.
+
+### Fewer words on screen
+
+- Panels hold controls, results and warnings. What a tool is for sits behind
+  the ⓘ of its section title (`PanelSection` `info`), in a tooltip, or in the
+  help window.
+- A warning is one line with its button (`PanelNotice`), on one centre line on
+  every device.
+- Every action has one home: panorama and 3D teeth on top of the side panel,
+  the layout and contrast menus in the toolbar, saving at the bottom.
+- The full editor's side panel shows one tab at a time; automatic tools,
+  contrast and scan details are folded.
 
 ### Still open
 

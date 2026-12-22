@@ -194,11 +194,22 @@ export function PanoramaView({
     [cross, superiorSign],
   );
 
-  const marks = listed.map((tooth) => ({
-    tooth,
-    left: (columnOf(tooth.centroid[0] * spacing[0], tooth.centroid[1] * spacing[1]) + 0.5) / samples.length,
-    top: (rowOf((tooth.centroid[2] * spacing[2]) / step[2]) + 0.5) / height,
-  }));
+  const marks = listed
+    .map((tooth) => ({
+      tooth,
+      left: (columnOf(tooth.centroid[0] * spacing[0], tooth.centroid[1] * spacing[1]) + 0.5) / samples.length,
+      top: (rowOf((tooth.centroid[2] * spacing[2]) / step[2]) + 0.5) / height,
+    }))
+    .sort((a, b) => a.left - b.left);
+  // Front teeth are narrower than their labels: step a label down when it
+  // would cover the one before it.
+  for (let i = 0; i < marks.length; i += 1)
+    for (let j = 0; j < i; j += 1)
+      if (
+        marks[i].left - marks[j].left < 0.032 &&
+        Math.abs(marks[i].top - marks[j].top) < 0.06
+      )
+        marks[i].top = marks[j].top + 0.065;
   const pick = (event: PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const u = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
@@ -255,9 +266,22 @@ export function PanoramaView({
     >
       <div className="flex max-h-dvh w-full max-w-6xl flex-col overflow-y-auto border-slate-700 bg-slate-900 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] md:max-h-[92dvh] md:rounded-xl md:border">
         <header className="flex items-center gap-2 border-b border-slate-800 px-3 py-2">
-          <h2 className="flex-1 text-sm font-semibold">
-            {t('dental.panorama.title')}
-          </h2>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
+            <h2 className="text-sm font-semibold">
+              {t('dental.panorama.title')}
+            </h2>
+            <Hint
+              more={
+                <>
+                  <p>{t('dental.panorama.tapHint')}</p>
+                  <p className="mt-1">
+                    {fromTeeth ? `${t('dental.panorama.fromTeeth')} ` : null}
+                    {t('dental.panorama.about')}
+                  </p>
+                </>
+              }
+            />
+          </div>
           <Button variant="quiet" size="icon" onClick={onClose} aria-label={t('dental.panorama.close')} className="h-11 w-11 text-slate-200 md:h-8 md:w-8">
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
@@ -329,7 +353,6 @@ export function PanoramaView({
             </div>
           </figure>
           <div className="space-y-3 text-xs text-slate-300">
-            <p>{t('dental.panorama.tapHint')}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" size="sm" className="touch-target" onClick={jump}>
                 <LocateFixed className="h-4 w-4" aria-hidden="true" />
@@ -359,9 +382,11 @@ export function PanoramaView({
                 </label>
               ) : null}
             </div>
-            <Hint more={t('dental.panorama.about')}>
-              {fromTeeth ? t('dental.panorama.fromTeeth') : t('dental.panorama.fromGreys')}
-            </Hint>
+            {fromTeeth ? null : (
+              <p className="text-[11px] text-slate-400">
+                {t('dental.panorama.fromGreys')}
+              </p>
+            )}
           </div>
         </div>
       </div>

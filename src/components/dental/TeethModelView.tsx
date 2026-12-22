@@ -334,9 +334,14 @@ export default function TeethModelView({
       }}
     >
       <header className="flex items-center gap-2 border-b border-slate-800 px-3 py-2">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {t('dental.model3d.title')}
-        </h2>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
+          <h2 className="truncate text-sm font-semibold">
+            {t('dental.model3d.title')}
+          </h2>
+          <Hint
+            more={`${t('dental.model3d.about')}${hasBothJaws ? ` ${t('dental.model3d.aboutJaw')}` : ''}`}
+          />
+        </div>
         <Button variant="quiet" size="icon" onClick={onClose} aria-label={t('dental.model3d.close')} className="h-11 w-11 md:h-8 md:w-8">
           <X className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -373,10 +378,6 @@ export default function TeethModelView({
             </Button>
           ) : null}
         </div>
-        <Hint className="sm:col-span-3">
-          {t('dental.model3d.about')}
-          {hasBothJaws ? ` ${t('dental.model3d.aboutJaw')}` : null}
-        </Hint>
       </div>
     </div>
   );

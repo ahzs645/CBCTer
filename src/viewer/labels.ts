@@ -21,9 +21,9 @@ export interface AxisViewportLabels {
 export const defaultAxisViewportLabels: AxisViewportLabels = {
   selectAxisView: 'Select axis view',
   options: { coronal: 'Coronal', sagittal: 'Sagittal', axial: 'Axial' },
-  coronal: { label: 'Coronal', orientation: 'Frontal · superior at top' },
-  sagittal: { label: 'Sagittal', orientation: 'Lateral · superior at top' },
-  axial: { label: 'Axial', orientation: 'Occlusal' },
+  coronal: { label: 'Coronal', orientation: 'From the front' },
+  sagittal: { label: 'Sagittal', orientation: 'From the side' },
+  axial: { label: 'Axial', orientation: 'From above' },
   noVolume: 'No volume',
   status: (axis, current, total) => {
     const letter =
@@ -49,11 +49,7 @@ export interface VolumeViewport3DLabels {
   colormap: string;
   grid: string;
   preparingVolume: string;
-  fpsIdle: string;
   contextLost: string;
-  contextRestored: string;
-  fps: (value: number) => string;
-  objCount: (count: number) => string;
   previewError: string;
   adjust: string;
   colorTeeth: string;
@@ -68,7 +64,11 @@ export interface VolumeViewport3DLabels {
   colormaps: { grayscale: string; bone: string; hot: string; viridis: string };
   axisViews: ToggleLabels;
   sidebar: ToggleLabels;
-  planes: ToggleLabels;
+  /** Checkbox: draw the slice planes in 3D. */
+  planes: string;
+  /** Names the row of view buttons. */
+  viewFrom: string;
+  views: Record<'front' | 'back' | 'left' | 'right' | 'top' | 'bottom', string>;
 }
 
 export const defaultVolumeViewport3DLabels: VolumeViewport3DLabels = {
@@ -82,12 +82,8 @@ export const defaultVolumeViewport3DLabels: VolumeViewport3DLabels = {
   opacity: 'Opacity',
   colormap: 'Colormap',
   grid: 'Reference grid',
-  preparingVolume: 'Preparing volume',
-  fpsIdle: 'Idle',
-  contextLost: 'WebGL context lost',
-  contextRestored: 'WebGL context restored',
-  fps: (value) => `${value} FPS`,
-  objCount: (count) => `${count} OBJ`,
+  preparingVolume: 'Preparing 3D…',
+  contextLost: '3D stopped by the graphics driver; reload the page',
   previewError: '3D preview failed',
   presets: {
     natural: 'Bone and teeth',
@@ -115,11 +111,15 @@ export const defaultVolumeViewport3DLabels: VolumeViewport3DLabels = {
     hideLong: 'Hide sidebar',
     showLong: 'Show sidebar',
   },
-  planes: {
-    hideShort: 'Planes off',
-    showShort: 'Planes on',
-    hideLong: 'Hide planes',
-    showLong: 'Show planes',
+  planes: 'Show the slice planes',
+  viewFrom: 'View from',
+  views: {
+    front: 'Front',
+    back: 'Back',
+    left: 'Left',
+    right: 'Right',
+    top: 'Top',
+    bottom: 'Bottom',
   },
 };
 

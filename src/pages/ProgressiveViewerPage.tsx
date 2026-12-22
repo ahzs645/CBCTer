@@ -83,8 +83,11 @@ import {
 } from '../lib/case/caseEdits';
 import { decodeMask, encodeMask } from '../lib/dental/growTooth';
 import { AddToothPanel } from '../components/dental/AddToothPanel';
-import { Hint, PanelSection } from '../components/dental/PanelSection';
-import { ScanComparePanel } from '../components/dental/ScanComparePanel';
+import { PanelNotice, PanelSection } from '../components/dental/PanelSection';
+import {
+  ScanComparePanel,
+  type ToothDensity,
+} from '../components/dental/ScanComparePanel';
 import { compareInWorker } from '../lib/dental/compareClient';
 import type { ScanComparison, ToothCloud } from '../lib/dental/compareScans';
 import {
@@ -136,7 +139,6 @@ import {
   placePoints,
   sharedPoints,
 } from '../lib/registration/linkedSlice';
-import type { DensityChange } from '../lib/dental/densityChange';
 import { ToothFocusView } from '../components/dental/ToothFocusView';
 import {
   alignInWorker,
@@ -246,11 +248,6 @@ function openingTooth(teeth: ToothInstance[]): ToothInstance | undefined {
     [...shown].sort((a, b) => a.centroid[0] - b.centroid[0])[shown.length >> 1]
   );
 }
-
-/** How a tooth's density differs from the lined-up scan (see compareWith). */
-type ToothDensity = Pick<DensityChange, 'compared' | 'less' | 'more'> & {
-  id: string;
-};
 
 function cropVoxels(voxels: Int16Array, dims: Vec3, start: Vec3, shape: Vec3) {
   const out = new Int16Array(shape[0] * shape[1] * shape[2]);
@@ -1735,6 +1732,7 @@ export default function ProgressiveViewerPage({
         ? t('dental.teethPanel.summaryAdded', { count: addedTeeth.length })
         : undefined,
     },
+    t('dental.addTooth.introMore'),
   );
 
   // Before/after comparison with another scan of the same person --------------
@@ -1811,6 +1809,11 @@ export default function ProgressiveViewerPage({
             : ('unknown' as const);
       setOffer({ mirrored: flipped, numbers: {} });
 
+      // Teeth the model cut in two are compared whole, joined here or not.
+      const ownTeeth = mergeTeethView(rawTeeth, [
+        ...mergedPairs,
+        ...splits.map(({ a, b }): [string, string] => [a.id, b.id]),
+      ]).filter((tooth) => tooth.review !== 'rejected');
       const here = linkedScan(fixed);
       const there = linkedScan(moving);
       const back = invertPose(alignment.matrix);
@@ -1825,9 +1828,7 @@ export default function ProgressiveViewerPage({
         const otherDims =
           otherSession?.manifest.volume.dimensions ?? source.meta.dimensions;
         const found: ToothDensity[] = [];
-        const list = archOrder(
-          teeth.filter((tooth) => tooth.review !== 'rejected'),
-        );
+        const list = archOrder(ownTeeth);
         for (const [index, tooth] of list.entries()) {
           setCompareStatus(
             t('dental.density.checking', { n: index + 1, total: list.length }),
@@ -1900,14 +1901,30 @@ export default function ProgressiveViewerPage({
       }
 
       const edits = otherSession?.caseMetadata?.edits;
-      const otherTeeth = (
+      const otherParts = (
         otherSession?.caseMetadata?.state.toothInstances ?? []
       ).filter((tooth) => tooth.review !== 'rejected');
-      const ownTeeth = teeth.filter((tooth) => tooth.review !== 'rejected');
-      if (!otherSession || !otherTeeth.length || !ownTeeth.length) {
-        setCompareStatus(t('dental.linked.done', { name: file.name }));
+      if (!otherSession || !otherParts.length || !ownTeeth.length) {
+        setCompareStatus('');
         return;
       }
+      const otherSplits = await findSplitTeeth(
+        otherParts,
+        otherSession.manifest.volume.dimensions,
+        fullSpacing,
+        async (groupId, start, shape) =>
+          (await otherSession.analysisRegion(
+            groupId,
+            start,
+            shape,
+          )) as Uint16Array,
+        15,
+        (input) => compute('sharedSurface', input),
+      );
+      const otherTeeth = mergeTeethView(otherParts, [
+        ...(edits?.mergedPairs ?? []),
+        ...otherSplits.map(({ a, b }): [string, string] => [a.id, b.id]),
+      ]);
       // Numbers as the other scan would show them, sides put right.
       const swapped =
         edits?.swapSides ??
@@ -1992,7 +2009,7 @@ export default function ProgressiveViewerPage({
             .map((tooth) => [tooth.beforeId, tooth.afterFdi!]),
         ),
       });
-      setCompareStatus(t('dental.teethPanel.compared', { name: file.name }));
+      setCompareStatus('');
     } catch (e) {
       setCompareStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2032,29 +2049,30 @@ export default function ProgressiveViewerPage({
         />
         <ScanComparePanel
           comparison={comparison}
+          densities={densities}
+          scanName={linked?.name ?? null}
           busy={compareBusy}
           status={compareStatus}
-          onOpenAfterScan={() => compareInput.current?.click()}
-          onGoToTooth={(id) => selectTooth(id, false)}
-          onClose={linked && !compareBusy ? closeComparison : undefined}
-          onShowBoth={linked ? () => setLinkedOpen(true) : undefined}
+          doubtful={linked !== null && linked.alignment.quality !== 'good'}
+          nameOf={(id) => {
+            const number =
+              offer?.numbers[id] ??
+              comparison?.teeth.find((tooth) => tooth.beforeId === id)?.fdi;
+            if (number) return String(number);
+            const tooth = teeth.find((item) => item.id === id);
+            return tooth ? nameOf(tooth) : '?';
+          }}
           mirrored={
             mirroredScan && offer?.mirrored === 'this'
               ? null
               : (offer?.mirrored ?? null)
           }
-          onFixSides={() => setMirroredScan(true)}
           numbers={Object.keys(offer?.numbers ?? {}).length}
-          onTakeNumbers={takeNumbers}
-          densities={densities?.flatMap((change) => {
-            const tooth = teeth.find((item) => item.id === change.id);
-            return tooth ? [
-                  {
-                    ...change,
-                    name: String(shownFdi(tooth) ?? nameOf(tooth)),
-                  },
-                ] : [];
-          })}
+          onFix={takeNumbers}
+          onOpen={() => compareInput.current?.click()}
+          onClose={closeComparison}
+          onShowBoth={() => setLinkedOpen(true)}
+          onGoToTooth={(id) => selectTooth(id, false)}
           onShowPlace={(id, voxel) => {
             selectTooth(id, false);
             setCursor({ x: voxel[0], y: voxel[1], z: voxel[2] });
@@ -2066,6 +2084,10 @@ export default function ProgressiveViewerPage({
         id: 'compare',
         summary: linked ? t('dental.teethPanel.summaryCompared') : undefined,
       },
+      <>
+        <p>{t('dental.compare.disclaimer')}</p>
+        <p className="mt-1.5">{t('dental.density.about')}</p>
+      </>,
     );
 
   const savedShapes = useMemo(() => caseState.measurements.flatMap((record) => {
@@ -2200,12 +2222,12 @@ export default function ProgressiveViewerPage({
     <span
       role="status"
       data-testid="streaming-status"
-      className={cn(
-        'inline-flex h-7 items-center rounded-full border px-2.5 text-[11px]',
-        pending || outlinesLoading
-          ? 'border-amber-400/40 text-amber-100'
-          : 'border-sky-500/40 text-sky-200',
-      )}
+      // Ready is the normal state, so it is only announced, not shown.
+      className={
+        pending
+          ? 'inline-flex h-7 items-center rounded-full border border-amber-400/40 bg-slate-950/80 px-2.5 text-[11px] text-amber-100'
+          : 'sr-only'
+      }
     >
       {pending ? t('streaming.loadingSlices') : t('streaming.fullSlices')}
     </span>
@@ -2275,18 +2297,18 @@ export default function ProgressiveViewerPage({
 
   const frame3D = (
     <div className="relative flex h-full flex-col">
-      <p className="px-3 py-1 text-xs text-slate-400">
-        {iso3D
-          ? t('dental.teethPanel.iso3d', {
-              name:
-                selectedTeeth.length === 1
-                  ? nameOf(selectedTeeth[0])
-                  : t('dental.teethPanel.selectedTeeth', {
-                      count: selectedTeeth.length,
-                    }),
-            })
-          : t('streaming.preview3d')}
-      </p>
+      {iso3D ? (
+        <p className="px-3 py-1 text-xs text-slate-400">
+          {t('dental.teethPanel.iso3d', {
+            name:
+              selectedTeeth.length === 1
+                ? nameOf(selectedTeeth[0])
+                : t('dental.teethPanel.selectedTeeth', {
+                    count: selectedTeeth.length,
+                  }),
+          })}
+        </p>
+      ) : null}
       {isoStatus ? (
         <p role="status" className="px-3 text-xs text-amber-100">
           {isoStatus}
@@ -2367,15 +2389,17 @@ export default function ProgressiveViewerPage({
     />
   );
 
-  // Secondary tools pass `{ id, summary }` and start collapsed, so the
-  // panel opens short; the header then shows the tool's state.
+  // Tools pass `{ id }` and start collapsed, so the panel opens short; the
+  // header shows the tool's state, and `info` explains it on request.
   const section = (
     title: string,
     children: ReactNode,
     collapse?: { id: string; summary?: ReactNode; open?: boolean },
+    info?: ReactNode,
   ) => (
     <PanelSection
       title={title}
+      info={info}
       id={collapse?.id}
       collapsible={Boolean(collapse)}
       defaultOpen={collapse?.open ?? false}
@@ -2392,28 +2416,62 @@ export default function ProgressiveViewerPage({
         ([x, y]) => (x === a.id && y === b.id) || (x === b.id && y === a.id),
       ),
   );
+  const splitPairs = (
+    <ul className="mt-1 space-y-1 [@media(pointer:coarse)]:space-y-3">
+      {splits.map(({ a, b }) => {
+        const joined = !unmergedSplits.some(
+          (pair) => pair.a === a && pair.b === b,
+        );
+        return (
+          <li key={`${a.id}-${b.id}`}>
+            <label className="flex min-h-6 touch-target items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-sky-400"
+                checked={joined}
+                onChange={() =>
+                  setMergedPairs((current) =>
+                    joined
+                      ? current.filter(
+                          ([x, y]) =>
+                            !(
+                              (x === a.id && y === b.id) ||
+                              (x === b.id && y === a.id)
+                            ),
+                        )
+                      : [...current, [a.id, b.id]],
+                  )
+                }
+              />
+              {t('dental.teethPanel.splitPairShort', {
+                a: shownFdi(a) ?? '?',
+                b: shownFdi(b) ?? '?',
+              })}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
   const teethNotices = (
     <>
       {mirrored && !swapSides ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded border border-amber-400/40 bg-amber-950/40 px-2 py-1.5"
+        <PanelNotice
+          alert
+          more={t('dental.teethPanel.mirrored')}
+          action={
+            <Button
+              variant="secondary"
+              size="xs"
+              aria-label={t('dental.review.swap')}
+              onClick={() => setSwapSides(true)}
+            >
+              {t('dental.teethPanel.swapShort')}
+            </Button>
+          }
         >
-          <Hint
-            className="flex-1 text-xs text-amber-100"
-            more={t('dental.teethPanel.mirrored')}
-          >
-            {t('dental.teethPanel.mirroredShort')}
-          </Hint>
-          <Button
-            variant="secondary"
-            size="xs"
-            aria-label={t('dental.review.swap')}
-            onClick={() => setSwapSides(true)}
-          >
-            {t('dental.teethPanel.swapShort')}
-          </Button>
-        </div>
+          {t('dental.teethPanel.mirroredShort')}
+        </PanelNotice>
       ) : swapSides ? (
         <p className="text-xs text-amber-100">
           {t('dental.teethPanel.swapped')}{' '}
@@ -2438,90 +2496,87 @@ export default function ProgressiveViewerPage({
           </Button>
         </p>
       ) : null}
-      {splits.length ? (
-        <div className="space-y-1 rounded border border-amber-400/40 bg-amber-950/30 px-2 py-1.5 text-xs text-amber-100 [@media(pointer:coarse)]:space-y-3">
-          <div className="flex items-start gap-2">
-            <Hint
-              className="flex-1 text-xs text-amber-100"
-              more={t('dental.teethPanel.splitsDetail')}
+      {unmergedSplits.length ? (
+        <PanelNotice
+          more={
+            <>
+              {t('dental.teethPanel.splitsDetail')}
+              {splits.length > 1 ? splitPairs : null}
+            </>
+          }
+          action={
+            <Button
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                setMergedPairs(splits.map(({ a, b }) => [a.id, b.id]))
+              }
             >
-              {t('dental.teethPanel.splitsShort', { count: splits.length })}
-            </Hint>
-            {unmergedSplits.length > 1 ? (
-              <Button
-                variant="secondary"
-                size="xs"
-                aria-label={t('dental.teethPanel.treatAll')}
-                onClick={() =>
-                  setMergedPairs(splits.map(({ a, b }) => [a.id, b.id]))
-                }
-              >
-                {t('dental.teethPanel.treatAll')}
-              </Button>
-            ) : null}
-          </div>
-          <ul className="flex flex-wrap gap-x-3 gap-y-2 [@media(pointer:coarse)]:gap-y-3">
-            {splits.map(({ a, b }) => {
-              const merged = !unmergedSplits.some(
-                (pair) => pair.a === a && pair.b === b,
-              );
-              return (
-                <li key={`${a.id}-${b.id}`} className="flex items-center gap-1">
-                  <span>
-                    {t('dental.teethPanel.splitPairShort', {
-                      a: shownFdi(a) ?? '?',
-                      b: shownFdi(b) ?? '?',
-                    })}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    onClick={() =>
-                      setMergedPairs((current) =>
-                        merged
-                          ? current.filter(
-                              ([x, y]) =>
-                                !(
-                                  (x === a.id && y === b.id) ||
-                                  (x === b.id && y === a.id)
-                                ),
-                            )
-                          : [...current, [a.id, b.id]],
-                      )
-                    }
-                  >
-                    {merged
-                      ? t('dental.teethPanel.keepApart')
-                      : t('dental.teethPanel.treatAsOne')}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+              {t('dental.teethPanel.join')}
+            </Button>
+          }
+        >
+          {t('dental.teethPanel.splitsShort', {
+            count: unmergedSplits.length,
+          })}
+        </PanelNotice>
+      ) : splits.length ? (
+        <p className="text-xs text-slate-300">
+          {t('dental.teethPanel.joined', { count: splits.length })}{' '}
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => setMergedPairs([])}
+          >
+            {t('dental.teethPanel.undo')}
+          </Button>
+        </p>
       ) : null}
     </>
   );
 
   const saveToLibrary = (
-    <div className="space-y-1">
-      <button
-        type="button"
-        disabled={!editsReady || savingVersion || fullLoading}
-        onClick={() => void saveVersion()}
-        className="min-h-11 w-full rounded border border-sky-700 bg-sky-950 px-2.5 text-xs font-medium text-sky-200 hover:bg-sky-900 disabled:opacity-50"
+    <button
+      type="button"
+      disabled={!editsReady || savingVersion || fullLoading}
+      onClick={() => void saveVersion()}
+      title={
+        host?.canSave
+          ? t('embed.saveHint', { host: hostName })
+          : t('library.saveHint')
+      }
+      className="min-h-9 touch-target flex-1 rounded border border-sky-700 bg-sky-950 px-2.5 text-xs font-medium text-sky-200 hover:bg-sky-900 disabled:opacity-50"
+    >
+      {savingVersion
+        ? t('compare.saving')
+        : host?.canSave
+          ? t('embed.save', { host: hostName })
+          : t('library.save')}
+    </button>
+  );
+  const fullEditorButton = (
+    <button
+      type="button"
+      disabled={fullLoading}
+      onClick={() => void loadFull()}
+      title={t('streaming.advancedHint')}
+      className="min-h-9 touch-target flex-1 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700 disabled:opacity-50"
+    >
+      {fullLoading ? t('streaming.loadingFull') : t('streaming.advanced')}
+    </button>
+  );
+  const caseActions = (
+    <div className="space-y-1.5 px-3 py-2">
+      <div className="flex gap-2">
+        {saveToLibrary}
+        {fullEditorButton}
+      </div>
+      <p
+        role="status"
+        data-testid="save-status"
+        className="break-words text-xs leading-4 text-slate-300 empty:hidden"
       >
-        {savingVersion
-          ? t('compare.saving')
-          : host?.canSave
-            ? t('embed.save', { host: hostName })
-            : t('library.save')}
-      </button>
-      <p role="status" data-testid="save-status" className="break-words text-xs leading-4 text-slate-400">
-        {versionMessage ||
-          (host?.canSave
-            ? t('embed.saveHint', { host: hostName })
-            : t('library.saveHint'))}
+        {versionMessage}
       </p>
     </div>
   );
@@ -2541,60 +2596,53 @@ export default function ProgressiveViewerPage({
             touch={compact}
             onSelect={(id, additive) => selectTooth(id, additive)}
           />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label={t('dental.review.previous')}
-              className="touch-target inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 hover:bg-slate-800"
-              onClick={() => stepTooth(-1)}
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span
-              className="min-w-0 flex-1 truncate text-center text-sm text-slate-100"
-              aria-live="polite"
-            >
-              {selectedTeeth.length > 1
-                ? t('dental.teethPanel.nSelected', {
-                    count: selectedTeeth.length,
-                  })
-                : focus
-                  ? `${nameOf(focus)} · ${reviewWord(focus)}`
-                  : t('dental.teethPanel.tapHint')}
-            </span>
-            <button
-              type="button"
-              aria-label={t('dental.review.next')}
-              className="touch-target inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 hover:bg-slate-800"
-              onClick={() => stepTooth(1)}
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-          {teethNotices}
           {focus ? (
-            <button
-              type="button"
-              onClick={() => setFocusTooth(focus)}
-              className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-1.5 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 text-xs text-sky-50 hover:bg-sky-500/25"
-            >
-              <Focus className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('dental.teethPanel.focusOn', { name: nameOf(focus) })}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={t('dental.review.previous')}
+                className="touch-target inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 hover:bg-slate-800"
+                onClick={() => stepTooth(-1)}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span
+                className="min-w-0 truncate text-sm text-slate-100"
+                aria-live="polite"
+              >
+                {selectedTeeth.length > 1
+                  ? t('dental.teethPanel.nSelected', {
+                      count: selectedTeeth.length,
+                    })
+                  : focus.review === 'unreviewed'
+                    ? nameOf(focus)
+                    : `${nameOf(focus)} · ${reviewWord(focus)}`}
+              </span>
+              <button
+                type="button"
+                aria-label={t('dental.review.next')}
+                className="touch-target inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 hover:bg-slate-800"
+                onClick={() => stepTooth(1)}
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={t('dental.teethPanel.focusOn', {
+                  name: nameOf(focus),
+                })}
+                onClick={() => setFocusTooth(focus)}
+                className="ml-auto inline-flex min-h-8 touch-target shrink-0 items-center gap-1.5 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 text-xs text-sky-50 hover:bg-sky-500/25"
+              >
+                <Focus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('dental.teethPanel.lookCloser')}
+              </button>
+            </div>
           ) : null}
-          <label
-            className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11 text-xs text-slate-300"
-            title={t('dental.review.multiTitle')}
-          >
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-sky-400"
-              checked={multi}
-              onChange={(e) => setMulti(e.target.checked)}
-            />
-            {t('dental.review.multi')}
-          </label>
+          {teethNotices}
           <ToothGroupChips
+            multi={multi}
+            onMultiChange={setMulti}
             available={(group) =>
               teethInGroup(
                 teeth.map((tooth) => ({ ...tooth, fdi: shownFdi(tooth) })),
@@ -2603,40 +2651,25 @@ export default function ProgressiveViewerPage({
             }
             onPick={pickGroup}
           />
-          <button
-            type="button"
-            disabled={fullLoading}
-            onClick={() => void loadFull()}
-            className="inline-flex min-h-8 touch-target w-full items-center justify-center rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700 disabled:opacity-50"
-          >
-            {fullLoading
-              ? t('streaming.loadingFull')
-              : t('dental.teethPanel.reviewEdit')}
-          </button>
-          {saveToLibrary}
-        </>,
-      )}
-      {section(
-        t('dental.review.show'),
-        <>
           <ToothShowControl
             mode={showMode}
             hasSelection={selectedIds.length > 0}
             onChange={setShowMode}
           />
-          <label className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-sky-400"
-              checked={bone}
-              onChange={(e) => setBone(e.target.checked)}
-            />
-            {t('dental.review.showBone')}
-          </label>
-          <Hint more={t('dental.teethPanel.showHint')}>
-            {t('dental.teethPanel.showHintShort')}
-          </Hint>
+          {showMode === 'selected' ? (
+            <label className="flex min-h-8 items-center gap-2 text-xs text-slate-300 [@media(pointer:coarse)]:min-h-11">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-sky-400"
+                checked={bone}
+                onChange={(e) => setBone(e.target.checked)}
+              />
+              {t('dental.review.showBone')}
+            </label>
+          ) : null}
         </>,
+        undefined,
+        t('dental.teethPanel.teethInfo'),
       )}
       {section(
         t('dental.review.exportTitle'),
@@ -2647,6 +2680,13 @@ export default function ProgressiveViewerPage({
           status={exportStatus}
           onExport={(request) => void exportTeeth(request)}
         />,
+        {
+          id: 'export',
+          summary: selectedTeeth.length
+            ? t('dental.teethPanel.nTeeth', { count: selectedTeeth.length })
+            : undefined,
+        },
+        t('dental.picker.disclaimer'),
       )}
       {section(
         t('dental.teethPanel.checkTitle'),
@@ -2704,6 +2744,9 @@ export default function ProgressiveViewerPage({
                     </Button>
                   </li>
                 ))}
+                <li className="text-[11px] text-slate-400">
+                  {t('dental.teethPanel.checkConfirm')}
+                </li>
               </ul>
             ) : (
               <p>
@@ -2711,13 +2754,9 @@ export default function ProgressiveViewerPage({
               </p>
             )
           ) : null}
-          <Hint more={t('dental.teethPanel.checkHint')}>
-            {t('dental.teethPanel.checkHintShort')}
-          </Hint>
         </div>,
         {
           id: 'check-teeth',
-          open: true,
           summary:
             darkCheck && darkCheck.done === darkCheck.total
               ? darkCheck.results.length
@@ -2727,12 +2766,14 @@ export default function ProgressiveViewerPage({
                 : t('dental.teethPanel.summaryClear')
               : undefined,
         },
+        t('dental.teethPanel.checkHint'),
       )}
+      {compareSection()}
       {section(
         t('dental.teethPanel.layers'),
         <>
           <LayerList
-            rows={teeth.map((tooth) => ({
+            rows={archOrder(teeth).map((tooth) => ({
               tooth,
               name: nameOf(tooth),
               color:
@@ -2799,6 +2840,7 @@ export default function ProgressiveViewerPage({
                 })
               : undefined,
         },
+        t('dental.canal.hint'),
       )}
       {section(
         t('dental.teethPanel.iosTitle'),
@@ -2861,16 +2903,13 @@ export default function ProgressiveViewerPage({
               </label>
             </div>
           ) : null}
-          <Hint more={t('dental.teethPanel.iosHint')}>
-            {t('dental.teethPanel.iosHintShort')}
-          </Hint>
         </div>,
         {
           id: 'intraoral',
           summary: iosFit ? t('dental.teethPanel.summaryAligned') : undefined,
         },
+        t('dental.teethPanel.iosHint'),
       )}
-      {compareSection()}
       {addToothSection()}
     </>
   ) : (
@@ -2881,8 +2920,8 @@ export default function ProgressiveViewerPage({
           {t('dental.teethPanel.noTeeth')}
         </p>,
       )}
-      {compareSection()}
       {addToothSection()}
+      {compareSection()}
     </>
   );
 
@@ -2909,52 +2948,40 @@ export default function ProgressiveViewerPage({
         max={Math.max(4095, m.scalarRange[1])}
         onChange={(level) => setWl((v) => ({ ...v, level }))}
       />
-      <p className="text-[11px] text-slate-400">
-        {t('dental.teethPanel.contrastHint')}
-      </p>
     </>,
+    { id: 'contrast' },
+    t('dental.teethPanel.contrastHint'),
   );
 
-  const sharePanel = section(
-    t('dental.teethPanel.share'),
-    shareLink ? (
-      <>
-        <button
-          type="button"
-          onClick={() => void copyShareLink()}
-          className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-2 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
-        >
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          {t('dental.teethPanel.copyLink')}
-        </button>
-        <input
-          readOnly
-          aria-label={t('dental.teethPanel.shareLink')}
-          value={shareLink}
-          onFocus={(e) => e.currentTarget.select()}
-          className="min-h-9 w-full rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-300"
-        />
-        {copied ? (
-          <p role="status" className="text-xs text-slate-300">
-            {copied}
-          </p>
-        ) : null}
-        <Hint
-          more={
-            focus
-              ? t('dental.teethPanel.shareHintTooth', { name: nameOf(focus) })
-              : t('dental.teethPanel.shareHint')
-          }
-        >
-          {t('dental.teethPanel.shareShort')}
-        </Hint>
-      </>
-    ) : (
-      <Hint className="text-xs" more={t('dental.teethPanel.shareLocalMore')}>
-        {t('dental.teethPanel.shareLocalShort')}
-      </Hint>
-    ),
-  );
+  const share = shareLink ? (
+    <>
+      <button
+        type="button"
+        onClick={() => void copyShareLink()}
+        title={
+          focus
+            ? t('dental.teethPanel.shareHintTooth', { name: nameOf(focus) })
+            : t('dental.teethPanel.shareHint')
+        }
+        className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-2 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
+      >
+        <Copy className="h-4 w-4" aria-hidden="true" />
+        {t('dental.teethPanel.copyLink')}
+      </button>
+      <input
+        readOnly
+        aria-label={t('dental.teethPanel.shareLink')}
+        value={shareLink}
+        onFocus={(e) => e.currentTarget.select()}
+        className="min-h-9 w-full rounded border border-slate-700 bg-slate-950 px-2 font-mono text-[11px] text-slate-300"
+      />
+      {copied ? (
+        <p role="status" className="text-xs text-slate-300">
+          {copied}
+        </p>
+      ) : null}
+    </>
+  ) : null;
 
   const wideButton = (
     view: 'panorama' | 'model',
@@ -2964,63 +2991,27 @@ export default function ProgressiveViewerPage({
     <button
       type="button"
       onClick={() => setWideView(view)}
-      className="inline-flex min-h-8 touch-target flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
+      className="inline-flex min-h-9 touch-target flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
     >
       {icon}
       {label}
     </button>
   );
-  const overviewPanel = section(
-    t('dental.overview.title'),
-    <>
-      <div className="flex gap-2">
-        {wideButton(
-          'panorama',
-          <ScanLine className="h-4 w-4" aria-hidden="true" />,
-          t('dental.panorama.open'),
-        )}
-        {teeth.length
-          ? wideButton(
-              'model',
-              <Box className="h-4 w-4" aria-hidden="true" />,
-              t('dental.model3d.open3d'),
-            )
-          : null}
-      </div>
-      {compact ? (
-        <>
-          <button
-            type="button"
-            aria-pressed={tilt.state === 'on'}
-            onClick={() => {
-              if (tilt.state === 'on') return tilt.stop();
-              void tilt.start();
-            }}
-            className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs aria-pressed:border-sky-400 aria-pressed:bg-sky-900"
-          >
-            <Smartphone className="h-4 w-4" aria-hidden="true" />
-            {tilt.state === 'on'
-              ? t('dental.overview.tiltStop')
-              : t('dental.overview.tilt')}
-          </button>
-          <p role="status" className="text-[11px] text-slate-400">
-            {t(`dental.overview.tiltState.${tilt.state}`)}
-          </p>
-        </>
-      ) : null}
-    </>,
-  );
-
-  const fullEditorButton = (
-    <button
-      type="button"
-      disabled={fullLoading}
-      onClick={() => void loadFull()}
-      className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-2 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700 disabled:opacity-50"
-    >
-      <Expand className="h-4 w-4" aria-hidden="true" />
-      {fullLoading ? t('streaming.loadingFull') : t('streaming.advanced')}
-    </button>
+  const wideButtons = (
+    <div className="flex gap-2 border-b border-slate-800 px-3 py-2">
+      {wideButton(
+        'panorama',
+        <ScanLine className="h-4 w-4" aria-hidden="true" />,
+        t('dental.panorama.open'),
+      )}
+      {teeth.length
+        ? wideButton(
+            'model',
+            <Box className="h-4 w-4" aria-hidden="true" />,
+            t('dental.model3d.open3d'),
+          )
+        : null}
+    </div>
   );
 
   const scanPanel = section(
@@ -3032,25 +3023,17 @@ export default function ProgressiveViewerPage({
           spacing: formatSpacing(spacing),
         })}
       </p>
-      {fullEditorButton}
-      {!teeth.length && saveToLibrary}
-      <Hint more={t('streaming.advancedHint')}>
-        {t('streaming.advancedShort')}
-      </Hint>
+      {share}
+    </>,
+    { id: 'scan' },
+    <>
+      {shareLink ? null : <p>{t('dental.teethPanel.shareLocal')}</p>}
       {calibrated ? null : (
-        <Hint more={t('dental.overview.uncalibratedMore')}>
-          {t('dental.overview.uncalibrated')}
-        </Hint>
+        <p className="mt-1.5">
+          {t('dental.overview.uncalibrated')}{' '}
+          {t('dental.overview.uncalibratedMore')}
+        </p>
       )}
-      <button
-        type="button"
-        disabled={fullLoading}
-        onClick={() => app.resetViewer()}
-        className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-2 rounded border border-slate-700 px-2.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-      >
-        <LogOut className="h-4 w-4" aria-hidden="true" />
-        {t('streaming.close')}
-      </button>
     </>,
   );
 
@@ -3185,9 +3168,8 @@ export default function ProgressiveViewerPage({
           onInvertChange={setInvert}
           onZoomChange={setZoom}
           onLayoutChange={setLayout}
-          onOpenTeeth={teeth.length ? () => setSidebar(true) : undefined}
           onReport={openReport}
-          onOpenPanoramic={() => setWideView('panorama')}
+          onClose={fullLoading ? undefined : app.resetViewer}
           onSidebarVisibleChange={setSidebar}
         />
         {errorBanner}
@@ -3196,24 +3178,26 @@ export default function ProgressiveViewerPage({
           {sidebar ? (
             <aside
               aria-label={t('dental.teethPanel.casePanel')}
-              className="w-80 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-950 xl:w-96"
+              className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950 xl:w-96"
             >
               <ErrorBoundary area="side panel" inline>
-                {overviewPanel}
-                {teethPanel}
-                {contrastPanel}
-                {sharePanel}
-                {scanPanel}
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {wideButtons}
+                  {teethPanel}
+                  {contrastPanel}
+                  {scanPanel}
+                </div>
+                <div className="shrink-0 border-t border-slate-800">
+                  {caseActions}
+                </div>
               </ErrorBoundary>
             </aside>
           ) : null}
         </div>
         <ViewerStatusBar
           cursor={cursor}
-          dimensions={dimensions}
           spacing={spacing}
           windowLevel={wl}
-          zoom={zoom}
           probe={probe}
           toolHint={outlinesLoading ? statusText : toolHint}
         />
@@ -3314,11 +3298,6 @@ export default function ProgressiveViewerPage({
               />
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-slate-400">
-            {t('dental.teethPanel.measurementCount', {
-              count: visibleMeasurements.length,
-            })}
-          </p>
         </BottomSheet>
       ) : null}
       {sheet === 'contrast' ? (
@@ -3355,7 +3334,7 @@ export default function ProgressiveViewerPage({
               icon={
                 <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
               }
-              label={t('dental.toolbar.contrast')}
+              label={t('dental.toolbar.contrastDrag')}
               active={tool === 'window-level'}
               onClick={() => {
                 setTool('window-level');
@@ -3392,7 +3371,10 @@ export default function ProgressiveViewerPage({
           title={t('dental.teethPanel.teeth')}
           onClose={() => setSheet(null)} tall>
           <ErrorBoundary area="teeth panel" inline>
-            <div className="-mx-3">{teethPanel}</div>
+            <div className="-mx-3">
+              {caseActions}
+              {teethPanel}
+            </div>
           </ErrorBoundary>
         </BottomSheet>
       ) : null}
@@ -3402,18 +3384,54 @@ export default function ProgressiveViewerPage({
           onClose={() => setSheet(null)}
           tall
         >
-          <div className="-mx-3">
-            <div className="px-3 pb-2">
+          <div className="grid grid-cols-2 gap-2">
+            <MobileActionButton
+              icon={<ScanLine className="h-5 w-5" aria-hidden="true" />}
+              label={t('dental.panorama.open')}
+              onClick={() => setWideView('panorama')}
+            />
+            {teeth.length ? (
               <MobileActionButton
-                icon={<FileText className="h-5 w-5" aria-hidden="true" />}
-                label={t('dental.toolbar.report')}
-                onClick={openReport}
+                icon={<Box className="h-5 w-5" aria-hidden="true" />}
+                label={t('dental.model3d.open3d')}
+                onClick={() => setWideView('model')}
               />
-            </div>
-            {overviewPanel}
-            {sharePanel}
-            {scanPanel}
+            ) : null}
+            <MobileActionButton
+              icon={<FileText className="h-5 w-5" aria-hidden="true" />}
+              label={t('dental.toolbar.report')}
+              onClick={openReport}
+            />
+            <MobileActionButton
+              icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
+              label={t('dental.overview.tilt')}
+              active={tilt.state === 'on'}
+              onClick={() => {
+                if (tilt.state === 'on') return tilt.stop();
+                void tilt.start();
+              }}
+            />
+            <MobileActionButton
+              icon={<Expand className="h-5 w-5" aria-hidden="true" />}
+              label={
+                fullLoading ? t('streaming.loadingFull') : t('streaming.advanced')
+              }
+              disabled={fullLoading}
+              onClick={() => void loadFull()}
+            />
+            <MobileActionButton
+              icon={<LogOut className="h-5 w-5" aria-hidden="true" />}
+              label={t('streaming.close')}
+              disabled={fullLoading}
+              onClick={() => app.resetViewer()}
+            />
           </div>
+          {tilt.state === 'off' ? null : (
+            <p role="status" className="mt-2 text-xs text-slate-300">
+              {t(`dental.overview.tiltState.${tilt.state}`)}
+            </p>
+          )}
+          <div className="-mx-3 mt-2">{scanPanel}</div>
         </BottomSheet>
       ) : null}
       {focusModal}

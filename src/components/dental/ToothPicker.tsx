@@ -1,5 +1,4 @@
 import { Check, Download, X } from 'lucide-react';
-import { Hint } from './PanelSection';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import type { ToothInstance } from '../../lib/case/types';
@@ -66,6 +65,10 @@ export function ToothArchGrid({
     };
   }, []);
   const touch = preferQuadrants || narrow;
+  // Quadrant cells only need finger height where there are fingers.
+  const size = touch
+    ? 'h-8 text-xs [@media(any-pointer:coarse)]:h-11 [@media(any-pointer:coarse)]:text-sm'
+    : 'h-7 text-[10px] tracking-tighter';
   const toothName = (fdi: number) => localToothName(tr, fdi);
   const shown = (t: ToothInstance) => (swapSides ? mirrorFdi(t.fdi) : t.fdi);
   const byFdi = new Map<number, ToothInstance>();
@@ -82,6 +85,10 @@ export function ToothArchGrid({
       extras.push(taken);
     } else extras.push(t);
   }
+  // A jaw without a single numbered tooth is usually outside the scan.
+  const hasJaw = (numbers: number[]) => numbers.some((fdi) => byFdi.has(fdi));
+  const upper = hasJaw(PERMANENT_CHART_ROWS.upper);
+  const lower = hasJaw(PERMANENT_CHART_ROWS.lower);
   const selected = new Set(selectedIds);
   const cell = (
     fdi: number | null,
@@ -99,7 +106,7 @@ export function ToothArchGrid({
           }
           className={cn(
             'flex min-w-0 items-center justify-center rounded border border-dashed border-slate-800 font-mono text-slate-600',
-            touch ? 'h-11 text-sm' : 'h-7 text-[10px]',
+            size,
           )}
         >
           {fdi}
@@ -122,7 +129,7 @@ export function ToothArchGrid({
         }
         className={cn(
           'relative flex w-full min-w-0 items-center justify-center rounded border font-mono tabular-nums transition hover:brightness-125',
-          touch ? 'h-11 text-sm' : 'h-7 text-[10px] tracking-tighter',
+          size,
           REVIEW_STYLE[t.review],
           isSelected &&
             'ring-2 ring-sky-400 ring-offset-1 ring-offset-slate-950',
@@ -199,10 +206,18 @@ export function ToothArchGrid({
         role="group"
         aria-label={tr('dental.picker.teeth')}
       >
-        {quadrant('upperRight', PERMANENT_CHART_ROWS.upper.slice(0, 8))}
-        {quadrant('upperLeft', PERMANENT_CHART_ROWS.upper.slice(8))}
-        {quadrant('lowerRight', PERMANENT_CHART_ROWS.lower.slice(0, 8))}
-        {quadrant('lowerLeft', PERMANENT_CHART_ROWS.lower.slice(8))}
+        {upper ? (
+          <>
+            {quadrant('upperRight', PERMANENT_CHART_ROWS.upper.slice(0, 8))}
+            {quadrant('upperLeft', PERMANENT_CHART_ROWS.upper.slice(8))}
+          </>
+        ) : null}
+        {lower ? (
+          <>
+            {quadrant('lowerRight', PERMANENT_CHART_ROWS.lower.slice(0, 8))}
+            {quadrant('lowerLeft', PERMANENT_CHART_ROWS.lower.slice(8))}
+          </>
+        ) : null}
         {extrasRow}
       </div>
     );
@@ -213,16 +228,20 @@ export function ToothArchGrid({
       role="group"
       aria-label={tr('dental.picker.teeth')}
     >
-      <div className="flex justify-between text-[10px] uppercase tracking-wide text-slate-400">
-        <span>{tr('dental.picker.patientRight')}</span>
-        <span>{tr('dental.chart.upper')}</span>
-        <span>{tr('dental.picker.patientLeft')}</span>
-      </div>
-      {row(PERMANENT_CHART_ROWS.upper)}
-      {row(PERMANENT_CHART_ROWS.lower)}
-      <div className="text-center text-[10px] uppercase tracking-wide text-slate-400">
-        {tr('dental.chart.lower')}
-      </div>
+      {upper || lower ? (
+        <div className="flex justify-between text-[10px] uppercase tracking-wide text-slate-400">
+          <span>{tr('dental.picker.patientRight')}</span>
+          {upper ? <span>{tr('dental.chart.upper')}</span> : null}
+          <span>{tr('dental.picker.patientLeft')}</span>
+        </div>
+      ) : null}
+      {upper ? row(PERMANENT_CHART_ROWS.upper) : null}
+      {lower ? row(PERMANENT_CHART_ROWS.lower) : null}
+      {lower ? (
+        <div className="text-center text-[10px] uppercase tracking-wide text-slate-400">
+          {tr('dental.chart.lower')}
+        </div>
+      ) : null}
       {extrasRow}
     </div>
   );
@@ -234,7 +253,12 @@ const chip =
 export function ToothGroupChips({
   onPick,
   available,
+  multi,
+  onMultiChange,
 }: {
+  /** Taps add to the selection instead of replacing it. */
+  multi: boolean;
+  onMultiChange: (multi: boolean) => void;
   onPick: (group: ToothGroupId) => void;
   available: (group: ToothGroupId) => number;
 }) {
@@ -244,7 +268,24 @@ export function ToothGroupChips({
       className="flex flex-wrap gap-1.5 [@media(pointer:coarse)]:gap-3"
       aria-label={t('dental.picker.groupsLabel')}
     >
-      {TOOTH_GROUPS.map((g) => {
+      <label
+        className={cn(
+          chip,
+          'inline-flex cursor-pointer items-center gap-1.5',
+          multi && 'border-sky-500/70 bg-sky-500/15',
+        )}
+        title={t('dental.review.multiTitle')}
+      >
+        <input
+          type="checkbox"
+          className="relative z-10 h-3.5 w-3.5 accent-sky-400"
+          checked={multi}
+          onChange={(event) => onMultiChange(event.target.checked)}
+        />
+        {t('dental.review.multi')}
+      </label>
+      {/* Groups this scan has no teeth for are left out. */}
+      {TOOTH_GROUPS.filter((group) => available(group.id) > 0).map((g) => {
         const count = available(g.id);
         const label = t(`dental.picker.groups.${g.id}`);
         return (
@@ -252,7 +293,6 @@ export function ToothGroupChips({
             key={g.id}
             type="button"
             className={chip}
-            disabled={!count}
             onClick={() => onPick(g.id)}
             title={t('dental.picker.groupTitle', { group: label, count })}
           >
@@ -412,19 +452,17 @@ export function ToothModelExportForm({
           ) : null}
         </label>
       ) : null}
-      <label className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11">
+      <label
+        className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11"
+        title={t('dental.picker.smallerDetail')}
+      >
         <input
           type="checkbox"
           className="h-4 w-4 accent-sky-400"
           checked={smaller}
           onChange={(e) => setSmaller(e.target.checked)}
         />
-        <span className="flex-1">
-          {t('dental.picker.smaller')}{' '}
-          <span className="text-slate-400">
-            {t('dental.picker.smallerDetail')}
-          </span>
-        </span>
+        <span className="flex-1">{t('dental.picker.smaller')}</span>
       </label>
       {blocked && <p role="alert" className="text-amber-200">{blocked}</p>}
       <button
@@ -451,9 +489,6 @@ export function ToothModelExportForm({
           {status}
         </p>
       ) : null}
-      <Hint more={t('dental.picker.disclaimer')}>
-        {t('dental.picker.disclaimerShort')}
-      </Hint>
     </div>
   );
 }

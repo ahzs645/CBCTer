@@ -2,6 +2,7 @@ import { liveQuery } from 'dexie';
 import { HardDrive, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n';
+import { Hint } from './dental/PanelSection';
 import {
   deleteLibraryScan,
   type SavedVersion,
@@ -150,9 +151,7 @@ export function SavedScans(props: Controls) {
         <HardDrive className="h-4 w-4 text-sky-300" aria-hidden />
         {t('library.title')}
       </h2>
-      <p className="mb-3 mt-1 text-xs leading-5 text-slate-400">
-        {t('library.hint')}
-      </p>
+      <Hint className="mb-2" more={t('library.hint')} />
       {[...scans].map(([key, versions]) => (
         <ScanRow key={key} versions={versions} {...props} />
       ))}

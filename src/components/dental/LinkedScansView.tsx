@@ -21,6 +21,12 @@ import { Hint } from "./PanelSection";
 import { useFocusTrap } from "./useFocusTrap";
 
 const PLANES: LinkedPlane[] = ["axial", "coronal", "sagittal"];
+// Swatches for the colour comparison, matching linkedSlice().
+const COLOUR_KEY = [
+  ["#9ca3af", "same"],
+  ["#4ade80", "here"],
+  ["#c084fc", "there"],
+] as const;
 const MODES: LinkedMode[] = ["blend", "squares", "colours"];
 
 export interface LinkedScans {
@@ -215,6 +221,14 @@ export function LinkedScansView({
               <LocateFixed className="h-4 w-4" aria-hidden="true" />
               {t("dental.linked.jump")}
             </Button>
+            <Hint
+              more={
+                <>
+                  <p>{t("dental.linked.about")}</p>
+                  <p className="mt-1">{t("dental.linked.squaresHint")}</p>
+                </>
+              }
+            />
           </div>
           {mode === "blend" ? (
             <label className="flex max-w-lg items-center gap-2">
@@ -230,15 +244,23 @@ export function LinkedScansView({
               />
               <span className="shrink-0">{t("dental.linked.otherScan")}</span>
             </label>
-          ) : (
-            <p>{t(`dental.linked.${mode}Hint`)}</p>
-          )}
+          ) : mode === "colours" ? (
+            <p className="flex flex-wrap gap-x-4 gap-y-1">
+              {COLOUR_KEY.map(([colour, key]) => (
+                <span key={key} className="flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={{ background: colour }}
+                    aria-hidden="true"
+                  />
+                  {t(`dental.linked.colourKey.${key}`)}
+                </span>
+              ))}
+            </p>
+          ) : null}
           {mirrored ? (
             <p className="text-amber-100">{t("dental.linked.mirrored")}</p>
           ) : null}
-          <Hint more={t("dental.linked.about")}>
-            {t("dental.linked.aboutShort")}
-          </Hint>
         </div>
       </div>
     </div>

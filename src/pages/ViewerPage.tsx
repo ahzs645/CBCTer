@@ -63,7 +63,6 @@ import {
   Maximize2,
   Minimize2,
   FileText,
-  FolderInput,
   Layers,
   Layers3,
   PanelRightClose,
@@ -5181,7 +5180,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       windowLevelDraft={app.windowLevelDraft}
       progress={app.progress}
       issue={app.issue}
-      cursor={app.cursor}
       downsampled3D={app.downsampled3D}
       selectedSeriesId={app.selectedSeriesId}
       seriesChoices={app.seriesChoices}
@@ -5199,7 +5197,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onExportProject={() => void exportProject()}
       onFillMaskHoles={fillActiveMaskHoles}
       onImportProject={(file) => void importProject(file)}
-      onSaveLocalProject={() => void saveLocalProject()}
       onRestoreLocalProject={() => void restoreLocalProject()}
       onKeepLargestMaskComponent={keepLargestActiveMaskComponent}
       onSelectMask={selectMask}
@@ -5240,8 +5237,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onRunFaceSurface={runFaceSurface}
       faceRunning={faceRunning}
       faceProgress={faceProgress}
-      onOpenPanoramic={openPanoramic}
-      onBackToImport={app.resetViewer}
       studyExtra={
         <PackageLevelSwitch
           meta={app.volume.meta}
@@ -5261,14 +5256,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           <Box className="h-4 w-4 text-slate-400" aria-hidden="true" />
           3D
         </span>
-      }
-      subtitle={t('viewerPage.mainNavigationVolume')}
-      status={
-        app.prepared3D
-          ? app.prepared3D.downsampled
-            ? t('viewerPage.downsampledStatus')
-            : t('viewerPage.nativeStatus')
-          : t('viewerPage.preparingStatus')
       }
       actions={
         !compactLayout && dentalLayout !== '3d' ? (
@@ -5362,12 +5349,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     />
   );
 
-  const caseSummary = selectedInstance
-    ? `${selectedInstance.fdi ? t('dental.review.fdi', { fdi: selectedInstance.fdi }) : t('dental.viewer.unassignedTooth')} · ${t(`dental.reviewState.${selectedInstance.review}`)}`
-    : t('dental.viewer.instances', {
-        count: studyState.toothInstances?.length ?? 0,
-      });
-
   const manualToothBanner = manualToothTarget ? (
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-800 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
       <span className="font-medium">
@@ -5412,12 +5393,12 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     return (
       <main className="relative flex h-[100dvh] flex-col overflow-hidden bg-slate-950 text-slate-100">
         <DentalToolbar
-          scanLabel={scanLabel}
-          formatLabel={
+          scanLabel={
             app.volume.meta.packageLevel === 'half'
-              ? `${app.volume.meta.formatLabel} · ${t('dental.package.levelBadgeHalf')}`
-              : app.volume.meta.formatLabel
+              ? `${scanLabel} · ${t('dental.package.levelBadgeHalf')}`
+              : scanLabel
           }
+          formatLabel={app.volume.meta.formatLabel}
           activeTool={studyState.activeTool}
           presets={windowPresets}
           activePresetId={activePresetId}
@@ -5434,7 +5415,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           onReport={openReport}
           onExportPackage={() => setPackageDialogOpen(true)}
           onOpenPanoramic={openPanoramic}
-          onOpenTeeth={openTeeth}
+          onClose={app.resetViewer}
           onShowShortcuts={() => setShortcutsOpen(true)}
           onSidebarVisibleChange={app.setSidebarVisible}
         />
@@ -5447,37 +5428,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           )}
         >
           <section className="flex min-h-0 min-w-0 flex-col">
-            <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-2">
-              <Button
-                variant="quiet"
-                size="sm"
-                className="my-1 text-sky-200"
-                pressed={reviewOpen}
-                onClick={() => setReviewOpen((v) => !v)}
+            {caseStatus ? (
+              <p
+                role="status"
+                className="shrink-0 break-words border-b border-slate-800 px-3 py-1.5 text-xs text-slate-300"
               >
-                {reviewLabel}
-              </Button>
-              <Button
-                variant="quiet"
-                size="sm"
-                className="my-1 shrink-0 text-sky-200"
-                disabled={savingCase}
-                onClick={() => void saveLocalProject()}
-              >
-                {saveCaseLabel}
-              </Button>
-              {caseStatus && (
-                <span
-                  role="status"
-                  className="min-w-0 break-words text-xs text-slate-300"
-                >
-                  {caseStatus}
-                </span>
-              )}
-              <span className="truncate text-xs text-slate-400">
-                {caseSummary}
-              </span>
-            </div>
+                {caseStatus}
+              </p>
+            ) : null}
             {manualToothBanner}
             <div className="relative min-h-0 flex-1">
               {dentalLayout === '3d' ? frame3D : renderAxisGrid(false)}
@@ -5508,7 +5466,16 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                   pressed={reviewOpen}
                   onClick={() => setReviewOpen(true)}
                 >
-                  {t('dental.review.region')}
+                  {reviewLabel}
+                </Button>
+                <Button
+                  variant="quiet"
+                  size="xs"
+                  className="ml-auto text-sky-200"
+                  disabled={savingCase}
+                  onClick={() => void saveLocalProject()}
+                >
+                  {saveCaseLabel}
                 </Button>
               </div>
               {/* A one-cell grid so the sidebar fills the height, as before. */}
@@ -5520,10 +5487,8 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         </div>
         <ViewerStatusBar
           cursor={app.cursor}
-          dimensions={app.dimensions}
           spacing={app.spacing}
           windowLevel={app.windowLevelDraft}
-          zoom={app.mprZoom}
           probe={sliceProbe}
           toolHint={toolHint}
         />
@@ -5594,9 +5559,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             {caseStatus}
           </span>
         )}
-        <span className="truncate text-xs text-slate-400">
-          {caseSummary}
-        </span>
       </div>
       {manualToothBanner}
       <div className="relative min-h-0 flex-1 bg-black">
@@ -5702,7 +5664,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             />
             <MobileActionButton
               icon={<SlidersHorizontal className="h-5 w-5" aria-hidden="true" />}
-              label={t('dental.toolbar.contrast')}
+              label={t('dental.toolbar.contrastDrag')}
               active={studyState.activeTool === 'window-level'}
               onClick={() => closeSheetAndUse('window-level')}
             />
@@ -5725,9 +5687,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               onCommit={app.handleLevelCommit}
             />
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">
-            {t('dental.presets.adaptiveHint')}
-          </p>
         </BottomSheet>
       ) : null}
 
@@ -5747,7 +5706,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           onClose={() => setMobileSheet(null)}
           tall
         >
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <MobileActionButton
               icon={<FileText className="h-5 w-5" aria-hidden="true" />}
               label={t('dental.toolbar.report')}
@@ -5801,11 +5760,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               }}
             />
             <MobileActionButton
-              icon={<FolderInput className="h-5 w-5" aria-hidden="true" />}
-              label={t('viewerSidebar.openFolder')}
-              onClick={() => void app.openDirectory()}
-            />
-            <MobileActionButton
               icon={<ArrowLeft className="h-5 w-5" aria-hidden="true" />}
               label={t('dental.toolbar.backToImport')}
               onClick={app.resetViewer}
@@ -5826,7 +5780,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           <div className="relative flex h-full w-[min(24rem,92vw)] flex-col border-l border-slate-800 bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/95 px-3 py-2">
               <div className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                {t('viewerPage.studyPanel')}
+                {t('dental.toolbar.studyPanel')}
               </div>
               <Button
                 variant="overlay"
@@ -5837,7 +5791,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                 {t('common.hide')}
               </Button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-800 p-px">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-950">
               {sidebar}
             </div>
           </div>

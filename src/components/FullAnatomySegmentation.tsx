@@ -1,4 +1,4 @@
-import { Brain, Download, LoaderCircle, Play, Square } from 'lucide-react';
+import { Download, LoaderCircle, Play, Square } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ViewerApp } from '../app/useViewerApp';
@@ -29,6 +29,7 @@ import { VolumeAxis, type VolumeCursor } from '../types';
 import { SliceCanvas } from '../viewer/react/SliceCanvas';
 import { Button } from './Button';
 import { Notice } from './Notice';
+import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 import { Select } from './Select';
 import type { SurfaceGenerationQuality } from '../lib/surface';
@@ -228,12 +229,6 @@ export function FullAnatomySegmentation({ app }: FullAnatomySegmentationProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-px overflow-hidden bg-slate-800 lg:flex-row">
       <section className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-          <Brain className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('anatomy.title')}
-        </div>
-        <p className="text-xs text-slate-400">{t('anatomy.description')}</p>
-
         <label className="block space-y-1">
           <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
             {t('anatomy.model')}
@@ -384,8 +379,9 @@ export function FullAnatomySegmentation({ app }: FullAnatomySegmentationProps) {
           </details>
         ) : null}
 
-        <Notice compact>{t('anatomy.perfNote')}</Notice>
-        <Notice compact>{t('common.referenceOnly')}</Notice>
+        <Hint more={`${t('anatomy.description')} ${t('anatomy.perfNote')}`}>
+          {t('common.referenceOnly')}
+        </Hint>
       </section>
 
       <section className="relative min-h-0 flex-1 bg-slate-950">

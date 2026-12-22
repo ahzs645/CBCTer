@@ -10,7 +10,7 @@ export class CBCTerPage {
   async loadSample() {
     await this.page.getByRole('button', { name: /load sample cbct/i }).click();
     await expect(this.page).toHaveURL(/\/viewer$/, { timeout: 30_000 });
-    await expect(this.page.getByText(/main navigation volume/i)).toBeVisible({
+    await expect(this.page.getByRole('button', { name: 'Tissue' })).toBeVisible({
       timeout: 30_000,
     });
   }

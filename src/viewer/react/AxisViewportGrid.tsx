@@ -131,7 +131,6 @@ interface AxisViewportGridProps {
 
 interface AxisViewportDefinition {
   axis: VolumeAxis;
-  badge: string;
   color: string;
   label: string;
   orientation: string;
@@ -291,8 +290,6 @@ function AxisViewportPane({
 }: AxisViewportPaneProps) {
   const subtitleLabelClass =
     'inline-flex items-center gap-1.5 text-[11px] text-slate-400';
-  const axisBadgeClass =
-    'rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] backdrop-blur-[1px]';
   const titleClass = 'font-semibold';
 
   return (
@@ -303,21 +300,14 @@ function AxisViewportPane({
         </span>
       }
       subtitle={
-        <span className={subtitleLabelClass}>
-          <span
-            className={axisBadgeClass}
-            style={{
-              color: definition.color,
-              borderColor: `${definition.color}55`,
-              backgroundColor: `${definition.color}22`,
-            }}
-          >
-            {definition.badge}
-          </span>
-          {definition.orientation}
-        </span>
+        <span className={subtitleLabelClass}>{definition.orientation}</span>
       }
-      status={definition.status}
+      // The slider at the bottom of the pane already shows the slice number.
+      status={
+        onSliceIndexChange && definition.sliceCount > 1
+          ? undefined
+          : definition.status
+      }
       statusStyle={{
         color: definition.color,
         borderColor: `${definition.color}40`,
@@ -405,7 +395,6 @@ function resolveAxisDefinitions(
   return {
     [VolumeAxis.Coronal]: {
       axis: VolumeAxis.Coronal,
-      badge: 'XZ',
       color: planeColors.coronal,
       label: labels.coronal.label,
       orientation: labels.coronal.orientation,
@@ -436,7 +425,6 @@ function resolveAxisDefinitions(
     },
     [VolumeAxis.Sagittal]: {
       axis: VolumeAxis.Sagittal,
-      badge: 'YZ',
       color: planeColors.sagittal,
       label: labels.sagittal.label,
       orientation: labels.sagittal.orientation,
@@ -467,7 +455,6 @@ function resolveAxisDefinitions(
     },
     [VolumeAxis.Axial]: {
       axis: VolumeAxis.Axial,
-      badge: 'XY',
       color: planeColors.axial,
       label: labels.axial.label,
       orientation: labels.axial.orientation,

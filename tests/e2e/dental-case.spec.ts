@@ -58,15 +58,15 @@ async function openTeeth(page: Page, mobile: boolean) {
 }
 async function reviewAndEdit(page: Page, mobile: boolean) {
   await openTeeth(page, mobile);
-  await page.getByRole('button', { name: 'Review and edit teeth' }).click();
+  await page.getByRole('button', { name: 'Full editor' }).click();
   await expect(page.getByTestId('progressive-viewer')).toHaveCount(0);
 }
 async function exportCase(page: Page, path: string, mobile: boolean) {
   if (mobile) {
     await page.getByRole('button', { name: 'More', exact: true }).click();
   }
-  await page.getByRole('button', { name: /Export slim package/ }).click();
-  const dialog = page.getByRole('dialog', { name: /^Export (slim package|scan and analysis)$/ });
+  await page.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Export (the scan|scan and analysis)$/ });
   await dialog.getByLabel('Scan + analysis', { exact: true }).check();
   await expect(dialog.getByRole('heading', { name: 'Export scan and analysis' })).toBeVisible();
   const download = page.waitForEvent('download');
@@ -123,7 +123,7 @@ test('an embedding app hands off a complete case and preserves its analysis', as
   await expect(
     viewer.getByRole('button', { name: /^Tooth 11 .*unreviewed/ }),
   ).toHaveAttribute('aria-pressed', 'true');
-  await viewer.getByRole('button', { name: 'Review and edit teeth' }).click();
+  await viewer.getByRole('button', { name: 'Full editor' }).click();
   await viewer
     .getByRole('button', { name: 'Review teeth', exact: true })
     .click();
@@ -215,6 +215,8 @@ test.describe('touch tablet', () => {
     await expect(right).toHaveAttribute('aria-pressed', 'true');
     await expect(left).toHaveAttribute('aria-pressed', 'false');
     await reviewAndEdit(page, false);
+    // Tablets start with the side panel closed.
+    await page.getByRole('button', { name: 'Show panel' }).tap();
     await page.getByRole('button', { name: 'Review teeth', exact: true }).tap();
     await left.tap();
     await right.tap();
@@ -255,7 +257,7 @@ for (const mobile of [false, true]) {
       await expect(status).toContainText('Version saved');
       await button('Save to library').click();
       await expect(status).toContainText('Already saved');
-      await button('Layers').click();
+      await button('Outline colours').click();
       const opacity = page.getByLabel('Outline opacity', { exact: true });
       const colour = page.locator('input[type=color]').first();
       await opacity.press('ArrowLeft');
@@ -274,14 +276,14 @@ for (const mobile of [false, true]) {
       await expect(colour).toHaveValue('#396fba');
       await expect(button('Show all outlines')).toBeVisible();
       await expect(page.getByLabel('Show surrounding bone')).toBeChecked();
-      await button('Review and edit teeth').click();
+      await button('Full editor').click();
       await button('Review teeth').click();
       const panel = page.getByRole('region', { name: 'Tooth review' });
       await panel.getByText('Add or propose outlines', { exact: true }).click();
       await panel.getByLabel('Import model result', { exact: true }).setInputFiles(modelPath);
       await expect(panel.getByLabel('Selected tooth instance').locator('option')).toHaveCount(5);
       await button('Close tooth review').click();
-      await button('Save case locally').click();
+      await button('Save case').click();
       await expect(page.getByText('Case saved on this device.', { exact: true })).toBeVisible();
       await page.goto('/');
       await expect(rows).toHaveCount(1);
@@ -300,7 +302,8 @@ for (const mobile of [false, true]) {
       await reviewAndEdit(page, mobile);
       await button('Review teeth').click();
       await expect(panel.getByLabel('Selected tooth instance').locator('option')).toHaveCount(5);
-      await panel.getByLabel('Results to export').selectOption({index:2});
+      await panel.getByRole('button', { name: /^Results to export/ }).click();
+      await panel.getByRole('combobox', { name: 'Results to export' }).selectOption({index:2});
       const resultDownload = page.waitForEvent('download');
       await button('Export analysis only').click();
       const data = new Uint8Array(await readFile(await (await resultDownload).path()));
@@ -335,8 +338,9 @@ for (const mobile of [false, true]) {
       await button('All teeth').click();
       await page.getByLabel('Show surrounding bone').check();
       await page.getByLabel('Select several').check();
-      await button('Review and edit teeth').click();
+      await button('Full editor').click();
       await button('Review teeth').click();
+      await panel.getByRole('button', { name: /^Print or export/ }).click();
       await expect(selected).toHaveCount(2);
       await expect(button('Only selected')).toHaveAttribute(
         'aria-pressed',
@@ -546,7 +550,7 @@ for (const mobile of [false, true]) {
       await openTeeth(page, mobile);
       await page.getByRole('button', { name: /^Tooth 11 / }).click();
       await page.getByRole('button', { name: 'Only selected' }).click();
-      await page.getByRole('button', { name: 'Review and edit teeth' }).click();
+      await page.getByRole('button', { name: 'Full editor' }).click();
       await expect(page.getByTestId('progressive-viewer')).toHaveCount(0);
       await page
         .getByRole('button', { name: 'Review teeth', exact: true })
@@ -621,7 +625,7 @@ for (const mobile of [false, true]) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
       }
       await page
-        .getByRole('button', { name: 'Panoramic', exact: true })
+        .getByRole('button', { name: 'Panorama', exact: true })
         .click();
       await expect(page.getByTestId('tooth-cross-section')).toBeVisible();
       const archBox = await page
@@ -672,12 +676,12 @@ for (const mobile of [false, true]) {
       await expect(
         page.getByRole('button', { name: /^Tooth 12 .*accepted/ }),
       ).toBeVisible();
-      await page.getByRole('button', { name: 'Review and edit teeth' }).click();
+      await page.getByRole('button', { name: 'Full editor' }).click();
       if (mobile) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
       }
       await page
-        .getByRole('button', { name: 'Panoramic', exact: true })
+        .getByRole('button', { name: 'Panorama', exact: true })
         .click();
       await expect(
         page.getByRole('slider', { name: 'Section width (mm)', exact: true }),
@@ -725,11 +729,13 @@ for (const mobile of [false, true]) {
           panel.getByLabel('Selected tooth instance').locator('option').count(),
         )
         .toBeGreaterThan(3);
+      if (!(await panel.getByRole('button', { name: 'Rebuild its 3D surface' }).isVisible()))
+        await panel.getByText('Fix the outline', { exact: true }).click();
       await panel
-        .getByRole('button', { name: 'Regenerate tooth 3D surface' })
+        .getByRole('button', { name: 'Rebuild its 3D surface' })
         .click();
       await expect(
-        panel.getByRole('button', { name: 'Regenerate tooth 3D surface' }),
+        panel.getByRole('button', { name: 'Rebuild its 3D surface' }),
       ).toBeEnabled();
       await panel
         .getByRole('button', { name: 'Draw a new tooth outline' })
@@ -754,7 +760,7 @@ for (const mobile of [false, true]) {
       await panel.getByLabel('FDI number').selectOption('13');
       await panel.getByRole('button', { name: 'Close tooth review' }).click();
       await page
-        .getByRole('button', { name: 'Save case locally', exact: true })
+        .getByRole('button', { name: 'Save case', exact: true })
         .click();
       await expect(
         page.getByText('Case saved on this device.', { exact: true }),
@@ -797,12 +803,12 @@ for (const mobile of [false, true]) {
       if (mobile) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
         await page
-          .getByRole('button', { name: 'Study tools', exact: true })
+          .getByRole('button', { name: 'Scan tools', exact: true })
           .click();
       }
       await page.getByRole('button', { name: 'Export', exact: true }).click();
       await page
-        .getByRole('button', { name: 'Restore local', exact: true })
+        .getByRole('button', { name: 'Go back to the last saved case', exact: true })
         .click();
       if (mobile) {
         await page.getByRole('button', { name: 'Hide', exact: true }).click();

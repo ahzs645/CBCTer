@@ -1,4 +1,4 @@
-import { Download, FlaskConical, LoaderCircle, Play } from 'lucide-react';
+import { Download, LoaderCircle, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ViewerApp } from '../app/useViewerApp';
@@ -14,6 +14,7 @@ import type { ToothRoi } from '../lib/segmentation/roi';
 import { clampRoi } from '../lib/segmentation/roi';
 import { Button } from './Button';
 import { Notice } from './Notice';
+import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 import { ToothMeshViewport } from './ToothMeshViewport';
 
@@ -115,12 +116,6 @@ export function LiveToothSegmentation({ app }: LiveToothSegmentationProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-px overflow-hidden bg-slate-800 lg:flex-row">
       <section className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-          <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('teeth.live.title')}
-        </div>
-        <p className="text-xs text-slate-400">{t('teeth.live.description')}</p>
-
         <RangeField
           label={t('teeth.live.centerX')}
           min={0}
@@ -207,7 +202,9 @@ export function LiveToothSegmentation({ app }: LiveToothSegmentationProps) {
           </div>
         ) : null}
 
-        <Notice compact>{t('common.referenceOnly')}</Notice>
+        <Hint more={t('teeth.live.description')}>
+          {t('common.referenceOnly')}
+        </Hint>
       </section>
 
       <section className="relative min-h-0 flex-1 bg-slate-950">

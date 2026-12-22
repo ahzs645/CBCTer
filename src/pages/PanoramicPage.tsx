@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import type { ViewerApp } from '../app/useViewerApp';
 import { ArchEditor } from '../components/ArchEditor';
 import { Button } from '../components/Button';
+import { Hint } from '../components/dental/PanelSection';
 import { RangeField } from '../components/RangeField';
 import { Select } from '../components/Select';
 import {
@@ -282,12 +283,10 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <ScanLine className="h-5 w-5 text-sky-400" aria-hidden="true" />
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-slate-50">
-              {t('panoramic.title')}
-            </h1>
-            <p className="text-xs text-slate-500">{t('panoramic.subtitle')}</p>
-          </div>
+          <h1 className="text-base font-semibold tracking-tight text-slate-50">
+            {t('panoramic.title')}
+          </h1>
+          <Hint more={t('panoramic.subtitle')} />
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={() => navigate(APP_ROUTES.viewer)}>
@@ -301,8 +300,8 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
           keep the arch editor and settings side by side below it. */}
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:overflow-hidden">
         <section className="flex shrink-0 flex-col gap-1.5 bg-slate-950 p-3" aria-label={t('panoramic.output')}>
-            <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              <span>{t('panoramic.output')}</span>
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span>{result ? null : t('panoramic.outputEmpty')}</span>
               {result ? (
                 <button
                   type="button"
@@ -318,6 +317,16 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
               <canvas
                 ref={outputRef}
                 data-testid="panorama-output"
+                title={
+                  result
+                    ? t('panoramic.calibration', {
+                        width: result.width,
+                        height: result.height,
+                        mmx: result.mmPerPixelX.toFixed(2),
+                        mmy: result.mmPerPixelY.toFixed(2),
+                      })
+                    : undefined
+                }
                 className="mx-auto block h-[34dvh] min-h-44 max-w-none lg:h-[34dvh]"
                 style={{
                   imageRendering: 'auto',
@@ -327,31 +336,16 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
                 }}
               />
             </div>
-            {result ? (
-              <p className="text-[11px] text-slate-500">
-                {t('panoramic.calibration', {
-                  width: result.width,
-                  height: result.height,
-                  mmx: result.mmPerPixelX.toFixed(2),
-                  mmy: result.mmPerPixelY.toFixed(2),
-                })}
-              </p>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                {t('panoramic.outputEmpty')}
-              </p>
-            )}
           </section>
       <div className="flex shrink-0 flex-col gap-px lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         {/* Arch editor */}
         <section className="flex min-w-0 shrink-0 flex-col bg-slate-950 lg:min-h-0 lg:flex-1 lg:shrink">
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
             <span>{t('panoramic.archSection')}</span>
-            <span>
-              {t('panoramic.pointCount', {
-                count: curve.controlPoints.length,
-              })}
-            </span>
+            <Hint
+              className="normal-case tracking-normal"
+              more={`${app.caseWorkspace?.state.toothInstances?.length ? '' : `${t('panoramic.findTeethFirst')} `}${t('panoramic.editHint')}`}
+            />
           </div>
           <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
           <div className="relative m-3 h-[42dvh] min-h-[280px] shrink-0 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
@@ -367,47 +361,46 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
             className="shrink-0 border-t border-slate-800 p-3 lg:w-72 lg:overflow-y-auto lg:border-l lg:border-t-0"
             open
           >
-            <summary className="min-h-11 cursor-pointer py-2 text-sm text-slate-200">
-              Tooth-centred cross-section
+            <summary className="cursor-pointer py-3 text-sm text-slate-200">
+              {t('panoramic.cross.title')}
             </summary>
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
               <label className="text-xs">
-                Centre
+                {t('panoramic.cross.centre')}
                 <select
-                  aria-label="Cross-section tooth"
+                  aria-label={t('panoramic.cross.tooth')}
                   className="min-h-11 w-full rounded bg-slate-900 p-2"
                   value={toothId}
                   onChange={(e) => setToothId(e.target.value)}
                 >
-                  <option value="">Current crosshair</option>
-                  {app.caseWorkspace?.state.toothInstances?.map((t, i) => (
-                    <option key={t.id} value={t.id}>
-                      {t.fdi ? `FDI ${t.fdi}` : `Unassigned tooth ${i + 1}`}
+                  <option value="">{t('panoramic.cross.crosshair')}</option>
+                  {app.caseWorkspace?.state.toothInstances?.map((tooth, i) => (
+                    <option key={tooth.id} value={tooth.id}>
+                      {tooth.fdi
+                        ? t('dental.toothNames.unknown', { fdi: tooth.fdi })
+                        : t('panoramic.cross.unnumbered', { n: i + 1 })}
                     </option>
                   ))}
                 </select>
               </label>
               <RangeField
-                label="Section width (mm)"
-                aria-label="Section width (mm)"
+                label={t('panoramic.cross.width')}
+                aria-label={t('panoramic.cross.width')}
                 value={widthMm}
                 min={5}
                 max={50}
                 onChange={setWidthMm}
               />
               <RangeField
-                label="Section angle (degrees)"
-                aria-label="Section angle (degrees)"
+                label={t('panoramic.cross.angle')}
+                aria-label={t('panoramic.cross.angle')}
                 value={angleDeg}
                 min={-90}
                 max={90}
                 onChange={setAngleDeg}
               />
             </div>
-            <p className="my-2 text-xs text-slate-400">
-              Buccal–lingual plane through the selected tooth, perpendicular to
-              the nearest arch tangent. Vertical direction follows scan Z.
-            </p>
+            <Hint className="my-2" more={t('panoramic.cross.info')} />
             <canvas
               ref={crossRef}
               data-testid="tooth-cross-section"
@@ -434,16 +427,10 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
                 a.click();
               }}
             >
-              Save cross-section PNG
+              {t('panoramic.cross.save')}
             </button>
           </details>
           </div>
-          <p className="border-t border-slate-800 px-3 py-2 text-[11px] text-slate-500">
-            {app.caseWorkspace?.state.toothInstances?.length
-              ? null
-              : `${t('panoramic.findTeethFirst')} `}
-            {t('panoramic.editHint')}
-          </p>
         </section>
 
         {/* Controls + output */}

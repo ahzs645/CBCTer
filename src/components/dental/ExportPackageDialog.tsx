@@ -9,6 +9,7 @@ import {
 import type { Vec3 } from '../../types';
 import { cn } from '../../utils/cn';
 import { Button } from '../Button';
+import { Hint } from './PanelSection';
 import { useFocusTrap } from './useFocusTrap';
 
 interface ExportPackageDialogProps {
@@ -146,7 +147,7 @@ export function ExportPackageDialog({
             : 'max-h-[90dvh] max-w-md overflow-y-auto rounded-lg border p-4',
         )}
       >
-        <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="mb-3 flex items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
               <FileArchive
@@ -155,9 +156,6 @@ export function ExportPackageDialog({
               />
               {caseContents === 'case' ? t('dental.package.caseTitle') : t('dental.package.title')}
             </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              {caseContents === 'case' ? t('dental.package.caseDescription') : t('dental.package.description')}
-            </p>
           </div>
           <Button
             variant="quiet"
@@ -178,11 +176,11 @@ export function ExportPackageDialog({
           <input
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
+            title={scanPackageFileName(name || 'cbct')}
             className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-base text-slate-100 focus:border-sky-500 focus:outline-none sm:text-sm"
           />
           <span className="mt-1 block text-[11px] text-slate-500">
-            {t('dental.package.nameHint')} ·{' '}
-            {scanPackageFileName(name || 'cbct')}
+            {t('dental.package.nameHint')}
           </span>
         </label>
 
@@ -232,9 +230,7 @@ export function ExportPackageDialog({
           </select>
         </label>
         {storage === 'streamable' ? (
-          <p className="mt-2 text-xs text-slate-400">
-            {t('streaming.exportHint')}
-          </p>
+          <Hint className="mt-1" more={t('streaming.exportHint')} />
         ) : (
           <div className="mt-3 space-y-1.5">
             {option(
@@ -274,11 +270,16 @@ export function ExportPackageDialog({
           {t('dental.package.preview')}
         </label>
 
-        <p className="mt-3 rounded border border-slate-800 bg-slate-950/70 px-2.5 py-2 text-[11px] leading-4 text-slate-400">
-          {caseContents === 'scan'
-            ? t('dental.package.excluded')
-            : t('dental.package.caseExcluded')}
-        </p>
+        <Hint
+          className="mt-3"
+          more={
+            caseContents === 'scan'
+              ? t('dental.package.excluded')
+              : t('dental.package.caseExcluded')
+          }
+        >
+          {t('dental.package.included')}
+        </Hint>
 
         {status.state === 'done' ? (
           <p className="mt-3 text-xs text-emerald-300" role="status">

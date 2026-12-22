@@ -16,7 +16,7 @@ for (const mobile of [false,true]) {
       await expect(teeth).toHaveCount(7);
       await teeth.first().click();
       await page.getByRole('button',{name:'Only selected'}).click();
-      await page.getByRole('button',{name:'Review and edit teeth'}).click();
+      await page.getByRole('button',{name:'Full editor'}).click();
       await expect(page.getByTestId('progressive-viewer')).toHaveCount(0,{timeout:60000});
       await page.getByRole('button',{name:'Review teeth',exact:true}).click();
       const panel=page.getByRole('region',{name:'Tooth review'});

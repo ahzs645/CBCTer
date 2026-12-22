@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Camera,
   CircleHelp,
   FileArchive,
@@ -7,7 +8,6 @@ import {
   LayoutGrid,
   PanelRightClose,
   PanelRightOpen,
-  RotateCcw,
   ScanLine,
   SunMoon,
   ZoomIn,
@@ -46,6 +46,8 @@ interface DentalToolbarProps {
   onOpenTeeth?: () => void;
   onShowShortcuts?: () => void;
   onSidebarVisibleChange: (visible: boolean) => void;
+  /** Back to the start screen. */
+  onClose?: () => void;
   /** Shown after the scan name, e.g. the streaming status chip. */
   status?: ReactNode;
 }
@@ -109,19 +111,23 @@ export function DentalToolbar({
   onOpenTeeth,
   onShowShortcuts,
   onSidebarVisibleChange,
+  onClose,
   status,
 }: DentalToolbarProps) {
   const { t } = useTranslation();
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-slate-800 bg-slate-950 px-2">
-      <div className="mr-1 min-w-0 max-w-[14rem] shrink">
-        <div className="truncate text-sm font-semibold text-slate-100" title={scanLabel}>
-          {scanLabel}
-        </div>
-        {formatLabel ? (
-          <div className="truncate text-[11px] text-slate-500">{formatLabel}</div>
-        ) : null}
+      {onClose ? (
+        <IconButton label={t('dental.toolbar.backToImport')} onClick={onClose}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        </IconButton>
+      ) : null}
+      <div
+        className="mr-1 min-w-0 max-w-[14rem] shrink truncate text-sm font-semibold text-slate-100"
+        title={formatLabel ? `${scanLabel} · ${formatLabel}` : scanLabel}
+      >
+        {scanLabel}
       </div>
       {status ? <div className="shrink-0">{status}</div> : null}
       <Divider />
@@ -190,22 +196,22 @@ export function DentalToolbar({
         >
           <ZoomOut className="h-4 w-4" aria-hidden="true" />
         </IconButton>
-        <span className="w-10 shrink-0 text-center font-mono text-[11px] tabular-nums text-slate-400">
+        <Button
+          variant="quiet"
+          size="sm"
+          aria-label={t('dental.toolbar.resetView')}
+          title={`${t('dental.toolbar.resetView')} (0)`}
+          onClick={() => onZoomChange(1)}
+          className="h-8 w-11 shrink-0 px-0 text-center font-mono text-[11px] tabular-nums"
+        >
           {zoom.toFixed(1)}×
-        </span>
+        </Button>
         <IconButton
           label={t('dental.toolbar.zoomIn')}
           shortcut="+"
           onClick={() => onZoomChange(zoom * ZOOM_STEP)}
         >
           <ZoomIn className="h-4 w-4" aria-hidden="true" />
-        </IconButton>
-        <IconButton
-          label={t('dental.toolbar.resetView')}
-          shortcut="0"
-          onClick={() => onZoomChange(1)}
-        >
-          <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </IconButton>
         <Divider />
 

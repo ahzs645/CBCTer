@@ -88,8 +88,8 @@ test('exports v2 in a worker, pages native slices, adjusts contrast and explicit
   const app = new CBCTerPage(page);
   await app.open();
   await app.loadSample();
-  await page.getByRole('button', { name: /Export slim package/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export slim package' });
+  await page.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export the scan' });
   await dialog.getByLabel('Package format').selectOption('streamable');
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export .cbct.zip' }).click();
@@ -112,6 +112,7 @@ test('exports v2 in a worker, pages native slices, adjusts contrast and explicit
   const before = await page
     .getByTestId('progressive-viewer')
     .getAttribute('data-bytes-read');
+  await page.getByRole('button', { name: 'Contrast', exact: true }).last().click();
   await page.getByRole('slider', { name: 'Window', exact: true }).fill('2500');
   await expect(page.getByTestId('streaming-status')).toHaveText(
     'Full-resolution slices',
@@ -136,7 +137,7 @@ test('exports v2 in a worker, pages native slices, adjusts contrast and explicit
   ).toBeVisible();
   await page.getByRole('button', { name: 'Navigate', exact: true }).click();
   await page
-    .getByRole('button', { name: 'Load full volume for advanced tools' })
+    .getByRole('button', { name: 'Full editor' })
     .click();
   await expect(page.getByTestId('progressive-viewer')).toHaveCount(0);
   await expect(page.getByText('32 x 32 x 24 voxels')).toBeVisible();
@@ -175,7 +176,7 @@ for (const mobile of [false, true])
             .locator('input[type=url]')
             .fill(`${origin}/${name}.cbct.zip`);
           const started = Date.now();
-          await page.getByRole('button', { name: 'Open URL' }).click();
+          await page.getByRole('button', { name: 'Open link' }).click();
           const viewer = page.getByTestId('progressive-viewer');
           await expect(viewer).toBeVisible({ timeout: 60000 });
           const previewMs = Date.now() - started;
@@ -245,7 +246,7 @@ for (const mobile of [false, true])
           if (!mobile) {
             await page
               .getByRole('button', {
-                name: 'Load full volume for advanced tools',
+                name: 'Full editor',
               })
               .click();
             await expect(viewer).toHaveCount(0, { timeout: 60000 });
@@ -255,10 +256,10 @@ for (const mobile of [false, true])
           }
           if (!mobile) {
             await page
-              .getByRole('button', { name: /Export slim package/ })
+              .getByRole('button', { name: 'Export .cbct.zip' })
               .click();
             const dialog = page.getByRole('dialog', {
-              name: 'Export slim package',
+              name: 'Export the scan',
             });
             await dialog
               .getByLabel('Package format')
@@ -296,7 +297,7 @@ test('a server without Range support shows a useful error without downloading th
   await page
     .locator('input[type=url]')
     .fill(`${origin}/no-range-onevolume.cbct.zip`);
-  await page.getByRole('button', { name: 'Open URL' }).click();
+  await page.getByRole('button', { name: 'Open link' }).click();
   await expect(
     page.getByText(/Download the package and open the ZIP file instead/),
   ).toBeVisible();

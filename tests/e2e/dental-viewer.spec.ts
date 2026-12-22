@@ -35,9 +35,9 @@ test('desktop: measure a distance, chart a tooth, and page slices', async ({
   await expect(page.getByText('Position pinned')).toBeVisible();
 
   // Arrow keys page the active (axial) slice.
-  await expect(page.getByText('Z 13/24', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('13/24', { exact: true }).first()).toBeVisible();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByText('Z 14/24', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('14/24', { exact: true }).first()).toBeVisible();
 
   // Contrast preset by number key updates the status bar window/level.
   const before = await page.getByText(/^W \d+ \/ L -?\d+$/).innerText();
@@ -84,8 +84,8 @@ test('exports a slim .cbct.zip package and reopens it from the import screen', a
   await app.open();
   await app.loadSample();
 
-  await page.getByRole('button', { name: /Export slim package/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export slim package' });
+  await page.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export the scan' });
   await expect(dialog.getByRole('textbox')).toHaveValue(/^CBCT_\d{8}$/);
   await dialog.getByRole('textbox').fill('CT_20260101120000');
   const downloadPromise = page.waitForEvent('download');
@@ -96,12 +96,11 @@ test('exports a slim .cbct.zip package and reopens it from the import screen', a
   await download.saveAs(packagePath);
   await expect(dialog.getByText(/^Saved \(/)).toBeVisible();
 
-  // Fresh page: open the package with "Open ZIP file".
+  // Fresh page: open the package with "Open file".
   await page.goto('/');
   await page.getByTestId('zip-input').setInputFiles(packagePath);
   await expect(page).toHaveURL(/\/viewer$/, { timeout: 30_000 });
-  await expect(page.getByText('CBCTer package · Sample CBCT · CT').first()).toBeVisible();
-  await expect(page.getByText('32 x 32 x 24 voxels')).toBeVisible();
+  await expect(page.getByText('32 x 32 x 24 voxels').first()).toBeVisible();
 
   const axial = page.locator('canvas[data-slice-canvas="axial"]');
   const box = await axial.boundingBox();
@@ -113,12 +112,13 @@ test('exports a slim .cbct.zip package and reopens it from the import screen', a
 
   // The default package carries both levels; the desktop opened full, and
   // the side panel can switch to the phone level and back.
+  await page.getByRole('button', { name: /^About this scan/ }).click();
   await expect(page.getByRole('button', { name: 'Full', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await page.getByRole('button', { name: 'Phone', exact: true }).click();
-  await expect(page.getByText('16 x 16 x 12 voxels')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('16 x 16 x 12 voxels').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/phone version/).first()).toBeVisible();
 });
 
@@ -173,14 +173,14 @@ test.describe('phone layout', () => {
   test('opens the phone level of a two-level package and can load full resolution', async ({
     page,
   }, testInfo) => {
-    // Export on the phone layout too (More → Export slim package).
+    // Export on the phone layout too (More → Export .cbct.zip).
     const app = new CBCTerPage(page);
     await app.open();
     await page.getByRole('button', { name: /load sample cbct/i }).click();
     await expect(page).toHaveURL(/\/viewer$/, { timeout: 30_000 });
     await page.getByRole('button', { name: 'More' }).tap();
-    await page.getByRole('button', { name: /Export slim package/ }).tap();
-    const dialog = page.getByRole('dialog', { name: 'Export slim package' });
+    await page.getByRole('button', { name: 'Export .cbct.zip' }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Export the scan' });
     await expect(dialog.getByLabel(/Full \+ phone version/)).toBeChecked();
     const downloadPromise = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Export .cbct.zip' }).tap();
@@ -192,11 +192,11 @@ test.describe('phone layout', () => {
     await expect(page).toHaveURL(/\/viewer$/, { timeout: 30_000 });
     // Phones open the half-resolution level by default.
     await expect(page.getByText(/· phone version/)).toBeVisible();
-    await expect(page.getByText('Z 7/12')).toBeVisible();
+    await expect(page.getByText('7/12')).toBeVisible();
 
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('button', { name: 'Load full resolution' }).tap();
-    await expect(page.getByText('Z 13/24')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('13/24')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/· phone version/)).toHaveCount(0);
   });
 });

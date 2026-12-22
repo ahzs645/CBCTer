@@ -21,12 +21,9 @@ export default function AnatomySegmentationPage({
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <Brain className="h-5 w-5 text-sky-400" aria-hidden="true" />
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-slate-50">
-              {t('anatomy.title')}
-            </h1>
-            <p className="text-xs text-slate-500">{t('anatomy.subtitle')}</p>
-          </div>
+          <h1 className="text-base font-semibold tracking-tight text-slate-50">
+            {t('anatomy.title')}
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           {app.volume ? (
@@ -34,11 +31,12 @@ export default function AnatomySegmentationPage({
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               {t('anatomy.backToViewer')}
             </Button>
-          ) : null}
-          <Button variant="ghost" onClick={() => navigate(APP_ROUTES.import)}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            {t('anatomy.backToImport')}
-          </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => navigate(APP_ROUTES.import)}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              {t('anatomy.backToImport')}
+            </Button>
+          )}
         </div>
       </header>
 

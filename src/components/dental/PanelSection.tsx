@@ -17,12 +17,15 @@ function readOpen(key: string | undefined, fallback: boolean) {
 /**
  * A side-panel section. Secondary tools pass `collapsible` so the panel
  * opens short: the header shows the title and a one-line `summary` of the
- * tool's state, and the open/closed choice is remembered per `id`.
+ * tool's state, and the open/closed choice is remembered per `id`. What the
+ * tool is for goes in `info`, behind the button at the end of the header, so
+ * the panel itself holds only controls and results.
  */
 export function PanelSection({
   id,
   title,
   summary,
+  info,
   collapsible = false,
   defaultOpen = true,
   children,
@@ -30,6 +33,7 @@ export function PanelSection({
   id?: string;
   title: string;
   summary?: ReactNode;
+  info?: ReactNode;
   collapsible?: boolean;
   defaultOpen?: boolean;
   children: ReactNode;
@@ -42,10 +46,26 @@ export function PanelSection({
       {title}
     </span>
   );
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoButton = info ? (
+    <InfoButton
+      open={infoOpen}
+      about={title}
+      onToggle={() => setInfoOpen((value) => !value)}
+    />
+  ) : null;
+  const infoText =
+    info && infoOpen ? (
+      <div className="pb-1 text-[11px] leading-snug text-slate-300">{info}</div>
+    ) : null;
   if (!collapsible)
     return (
       <section className="space-y-2 border-b border-slate-800 px-3 py-2.5 [@media(pointer:coarse)]:space-y-4">
-        <h2>{heading}</h2>
+        <div className="flex items-center justify-between">
+          <h2>{heading}</h2>
+          {infoButton}
+        </div>
+        {infoText}
         {children}
       </section>
     );
@@ -60,8 +80,9 @@ export function PanelSection({
     }
   };
   return (
-    <section className="border-b border-slate-800 px-3 py-1.5">
-      <h2>
+    <section className="border-b border-slate-800 px-3 py-1">
+      <div className="flex items-center gap-1">
+      <h2 className="min-w-0 flex-1">
         <button
           type="button"
           aria-expanded={open}
@@ -86,12 +107,47 @@ export function PanelSection({
           ) : null}
         </button>
       </h2>
+      {infoButton}
+      </div>
+      {infoText}
       {open ? (
         <div className="space-y-2 pb-1 pt-1 [@media(pointer:coarse)]:space-y-4 [@media(pointer:coarse)]:pt-2">
           {children}
         </div>
       ) : null}
     </section>
+  );
+}
+
+export function InfoButton({
+  open,
+  about,
+  onToggle,
+  className,
+}: {
+  open: boolean;
+  /** What the information is about, for screen readers. */
+  about?: string;
+  onToggle: () => void;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const label = open ? t('dental.hint.less') : t('dental.hint.more');
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={about ? `${label}: ${about}` : label}
+      title={label}
+      onClick={onToggle}
+      className={cn(
+        'touch-target inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 hover:text-slate-200 aria-expanded:text-sky-300',
+        FOCUS_RING,
+        className,
+      )}
+    >
+      <Info className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -109,34 +165,69 @@ export function Hint({
   more?: ReactNode;
   className?: string;
 }) {
-  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <div
       className={cn(
-        'text-[11px] leading-snug text-slate-400 [@media(pointer:coarse)]:pt-2',
+        'text-[11px] leading-snug text-slate-400',
+        // Room for a finger above the info button when it follows a control.
+        children && '[@media(pointer:coarse)]:pt-2',
         className,
       )}
     >
       <p>
         {children}
         {more ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={open ? t('dental.hint.less') : t('dental.hint.more')}
-            title={open ? t('dental.hint.less') : t('dental.hint.more')}
-            onClick={() => setOpen((value) => !value)}
-            className={cn(
-              'touch-target ml-1 inline-flex h-4 w-4 translate-y-[3px] items-center justify-center rounded-full text-slate-500 hover:text-slate-200',
-              FOCUS_RING,
-            )}
-          >
-            <Info className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          <InfoButton
+            open={open}
+            onToggle={() => setOpen((value) => !value)}
+            className="ml-1 align-middle"
+          />
         ) : null}
       </p>
-      {open ? <p className="mt-1 text-slate-300">{more}</p> : null}
+      {open ? <div className="mt-1 text-slate-300">{more}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * One line that needs attention, with the button that settles it. Text, info
+ * button and action share one centre line; the explanation opens below them.
+ */
+export function PanelNotice({
+  children,
+  more,
+  action,
+  alert = false,
+}: {
+  children: ReactNode;
+  more?: ReactNode;
+  action?: ReactNode;
+  /** Announce it at once, for warnings that change how to read the scan. */
+  alert?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      role={alert ? 'alert' : undefined}
+      className="rounded border border-amber-400/40 bg-amber-950/40 px-2 py-1.5 text-xs leading-snug text-amber-100"
+    >
+      <div className="flex min-h-6 items-center gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span>{children}</span>
+          {more ? (
+            <InfoButton
+              open={open}
+              onToggle={() => setOpen((value) => !value)}
+              className="shrink-0"
+            />
+          ) : null}
+        </span>
+        {action}
+      </div>
+      {more && open ? (
+        <div className="mt-1 text-[11px] text-slate-300">{more}</div>
+      ) : null}
     </div>
   );
 }

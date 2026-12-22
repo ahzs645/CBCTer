@@ -9,6 +9,7 @@ import { SEGMENTATION_ALGORITHMS } from '../lib/segmentation/types';
 import type { UseSegmentation } from '../lib/segmentation/useSegmentation';
 import { Button } from './Button';
 import { Notice } from './Notice';
+import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 
 interface BrowserLibraryGeneratorProps {
@@ -108,9 +109,7 @@ export function BrowserLibraryGenerator({
           <h2 className="text-base font-semibold text-slate-100">
             {t('teeth.gen.title')}
           </h2>
-          <p className="mt-1.5 text-xs leading-5 text-slate-400">
-            {t('teeth.gen.description')}
-          </p>
+          <Hint more={t('teeth.gen.description')} />
         </div>
 
         {!volume ? (
@@ -177,7 +176,7 @@ export function BrowserLibraryGenerator({
                 {t('teeth.gen.advanced')}
               </summary>
               <div className="mt-2 flex flex-col gap-3">
-                <p className="text-xs text-slate-400">{t('teeth.gen.advancedHint')}</p>
+                <Hint more={t('teeth.gen.advancedHint')} />
             <RangeField
               label={t('teeth.gen.centerX')}
               min={0}
@@ -278,7 +277,9 @@ export function BrowserLibraryGenerator({
         </div>
         </details>
 
-        <Notice compact>{t('common.referenceOnly')}</Notice>
+        <p className="text-[11px] text-slate-400">
+          {t('common.referenceOnly')}
+        </p>
       </div>
     </div>
   );

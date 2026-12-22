@@ -85,12 +85,25 @@ export interface ToothMotion {
   measurable: boolean;
   /** Used to line the scans up. */
   reference: boolean;
-  /**
-   * Plain-English direction, e.g. "mostly toward the cheek", "turned in
-   * place" or "no measurable change".
-   */
-  direction: string;
+  /** Where it moved, main direction first; empty if it did not measurably. */
+  towards: MoveDirection[];
 }
+
+/** Directions of tooth movement; the interface has the words for them. */
+export type MoveDirection =
+  | 'lips'
+  | 'cheek'
+  | 'palate'
+  | 'tongue'
+  | 'midline'
+  | 'fromMidline'
+  | 'forward'
+  | 'backward'
+  | 'bite'
+  | 'gum'
+  | 'up'
+  | 'down'
+  | 'sideways';
 
 export interface ScanComparison {
   /** Paired teeth, largest movement first. */
@@ -111,7 +124,6 @@ export interface ScanComparison {
   angleFloorDeg: number;
   /** Shape changes below this (mm) are not reported. */
   shapeFloorMm: number;
-  summary: string[];
 }
 
 /**
@@ -315,10 +327,9 @@ export function compareTeeth(
       shapeChanged: f.shapeChangeMm > shapeFloorMm,
       measurable,
       reference: isRef(p),
-      direction: !measurable
-        ? 'no measurable change'
-        : translationMm > noiseFloorMm
-          ? directionWords(
+      towards:
+        translationMm > noiseFloorMm
+          ? directionOf(
               p.fdi,
               arch,
               { mesialMm, buccalMm, verticalMm: dz },
@@ -326,16 +337,14 @@ export function compareTeeth(
               superiorSign,
               noiseFloorMm,
             )
-          : rotationKind === 'turned'
-            ? 'turned in place'
-            : 'tipped in place',
+          : [],
     };
   });
   teeth.sort((x, y) => y.movementMm - x.movementMm);
 
   const pairedB = new Set(pairs.map((p) => p.before));
   const pairedA = new Set(pairs.map((p) => p.after));
-  const comparison: ScanComparison = {
+  return {
     teeth,
     onlyBefore: before
       .filter((t) => !pairedB.has(t))
@@ -352,14 +361,7 @@ export function compareTeeth(
     noiseFloorMm,
     angleFloorDeg,
     shapeFloorMm,
-    summary: [],
   };
-  comparison.summary = summarize(
-    comparison,
-    fixedList,
-    reference.map((p) => p.name),
-  );
-  return comparison;
 }
 
 // --- pairing & per-tooth fits ------------------------------------------------
@@ -653,130 +655,63 @@ function mesialReference(
   return null;
 }
 
-// --- wording ----------------------------------------------------------------
+// --- directions -------------------------------------------------------------
 
-function directionWords(
+function directionOf(
   fdi: number | null,
   arch: 'upper' | 'lower' | null,
   c: { mesialMm: number; buccalMm: number; verticalMm: number },
   crownSign: number,
   superiorSign: number,
   floor: number,
-): string {
+): MoveDirection[] {
   // Without a number neither the jaw nor the side of the arch is known.
-  if (!fdi) return Math.abs(c.verticalMm) > 0.7 * Math.hypot(c.mesialMm, c.buccalMm, c.verticalMm)
-    ? c.verticalMm * superiorSign >= 0
-      ? 'up'
-      : 'down'
-    : 'sideways';
+  if (!fdi)
+    return Math.abs(c.verticalMm) >
+      0.7 * Math.hypot(c.mesialMm, c.buccalMm, c.verticalMm)
+      ? [c.verticalMm * superiorSign >= 0 ? 'up' : 'down']
+      : ['sideways'];
   const anterior = fdi % 10 >= 1 && fdi % 10 <= 3;
-  const parts: Array<{ size: number; words: string }> = [
+  const parts: Array<{ size: number; where: MoveDirection }> = [
     {
       size: Math.abs(c.buccalMm),
-      words:
+      where:
         c.buccalMm >= 0
           ? anterior
-            ? 'toward the lips'
-            : 'toward the cheek'
+            ? 'lips'
+            : 'cheek'
           : arch === 'upper'
-            ? 'toward the palate'
-            : 'toward the tongue',
+            ? 'palate'
+            : 'tongue',
     },
     {
       size: Math.abs(c.mesialMm),
-      words:
+      where:
         c.mesialMm >= 0
           ? anterior
-            ? 'toward the midline'
+            ? 'midline'
             : 'forward'
           : anterior
-            ? 'away from the midline'
+            ? 'fromMidline'
             : 'backward',
     },
     {
       size: Math.abs(c.verticalMm),
-      words: arch
+      where: arch
         ? c.verticalMm * crownSign >= 0
-          ? 'toward the bite'
-          : 'into the gum'
+          ? 'bite'
+          : 'gum'
         : c.verticalMm * superiorSign >= 0
           ? 'up'
           : 'down',
     },
-  ].sort((x, y) => y.size - x.size);
-  if (parts[0].size <= floor) return 'no measurable shift';
-  const second = parts[1];
-  if (second.size > floor && second.size > 0.5 * parts[0].size)
-    return `${parts[0].words} and ${second.words}`;
-  return `mostly ${parts[0].words}`;
-}
-
-const mm = (v: number) => `${v.toFixed(1)} mm`;
-const deg = (v: number) => `${Math.round(v)}°`;
-
-function listFdi(values: Array<number | string>): string {
-  return values.length <= 1
-    ? values.join('')
-    : `${values.slice(0, -1).join(', ')} and ${values[values.length - 1]}`;
-}
-
-function summarize(
-  c: ScanComparison,
-  fixedList: boolean,
-  references: string[],
-): string[] {
-  const sorted = (names: string[]) =>
-    [...names].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
-  const out: string[] = [];
-  if (c.mirrored)
-    out.push(
-      'The tooth numbers in the other scan are swapped left to right; teeth were matched by position and are named as in this scan.',
-    );
-  out.push(
-    `The scans were lined up on ${references.length === 1 ? 'tooth' : 'teeth'} ${listFdi(sorted(references))}${fixedList ? ' (as chosen)' : ''}.`,
-  );
-  for (const t of c.teeth) {
-    if (!t.measurable) continue;
-    const turned = t.rotationDeg > c.angleFloorDeg;
-    const rotation = turned
-      ? t.rotationKind === 'turned'
-        ? `turned ${deg(t.rotationDeg)} around its long axis`
-        : `tipped ${deg(t.rotationDeg)}`
-      : '';
-    let sentence: string;
-    if (t.translationMm > c.noiseFloorMm)
-      sentence = `Tooth ${t.name} moved ${mm(t.translationMm)} (${t.direction})${rotation ? ` and ${rotation}` : ''}`;
-    else if (rotation) sentence = `Tooth ${t.name} ${rotation}`;
-    else sentence = `Tooth ${t.name} shifted ${mm(t.movementMm)}`;
-    if (t.tipMm !== null && t.tipMm > c.noiseFloorMm)
-      sentence += `; its crown tip moved ${mm(t.tipMm)}`;
-    out.push(`${sentence}.`);
-  }
-  const still = c.teeth
-    .filter((t) => !t.measurable)
-    .map((t) => t.name);
-  if (still.length)
-    out.push(
-      `${still.length === 1 ? 'Tooth' : 'Teeth'} ${listFdi(sorted(still))}: no measurable movement (under ${mm(c.noiseFloorMm)}).`,
-    );
-  for (const t of c.teeth)
-    if (t.shapeChanged)
-      out.push(
-        `Tooth ${t.name} changed shape by up to ${mm(t.shapeChangeMm)} (wear, a chip, a filling or a crown can do this; so can a segmentation difference).`,
-      );
-  const named = (list: Array<{ fdi: number | null }>) =>
-    list.filter((t) => t.fdi).map((t) => t.fdi as number);
-  const onlyBefore = named(c.onlyBefore),
-    onlyAfter = named(c.onlyAfter);
-  if (onlyBefore.length)
-    out.push(
-      `Only in this scan: ${onlyBefore.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyBefore)}.`,
-    );
-  if (onlyAfter.length)
-    out.push(
-      `Only in the other scan: ${onlyAfter.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyAfter)}.`,
-    );
-  return out;
+  ];
+  parts.sort((x, y) => y.size - x.size);
+  const [first, second] = parts;
+  if (first.size <= floor) return [];
+  return second.size > floor && second.size > 0.5 * first.size
+    ? [first.where, second.where]
+    : [first.where];
 }
 
 // --- small math ---------------------------------------------------------------

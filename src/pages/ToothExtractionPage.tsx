@@ -98,12 +98,9 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <Layers3 className="h-5 w-5 text-sky-400" aria-hidden="true" />
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-slate-50">
-              {t('teeth.title')}
-            </h1>
-            <p className="text-xs text-slate-500">{t('teeth.subtitle')}</p>
-          </div>
+          <h1 className="text-base font-semibold tracking-tight text-slate-50">
+            {t('teeth.title')}
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           {app.volume ? (
@@ -111,11 +108,12 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               {t('teeth.backToViewer')}
             </Button>
-          ) : null}
-          <Button variant="ghost" onClick={() => navigate(APP_ROUTES.import)}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            {t('teeth.backToImport')}
-          </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => navigate(APP_ROUTES.import)}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              {t('teeth.backToImport')}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -273,10 +271,7 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
                 <div className="border-b border-slate-800 bg-slate-950 px-3 py-2">
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                      Missing FDI
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      {missingFdi.length} unresolved
+                      {t('teeth.missing.title')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -307,7 +302,7 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
                                   'bg-slate-700 text-slate-300',
                               )}
                             >
-                              {status}
+                              {t(`teeth.missing.${status}`)}
                             </span>
                           </div>
                           <div className="mt-1.5 flex gap-1">
@@ -317,7 +312,7 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
                               className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-sky-500/50 bg-sky-500/10 px-1.5 py-1 text-[11px] text-sky-200 hover:bg-sky-500/20"
                             >
                               <Pencil className="h-3 w-3" aria-hidden="true" />
-                              Manual
+                              {t('teeth.missing.draw')}
                             </button>
                             <button
                               type="button"
@@ -329,7 +324,7 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
                               }
                               className="rounded border border-slate-700 px-1.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
                             >
-                              Absent
+                              {t('teeth.missing.absent')}
                             </button>
                           </div>
                         </div>

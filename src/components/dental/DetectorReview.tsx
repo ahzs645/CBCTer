@@ -34,7 +34,7 @@ export function DetectorReview({
       className="rounded-lg border border-slate-700 bg-slate-950/50 p-2 text-xs"
       open={status || first ? true : undefined}
     >
-      <summary className="min-h-9 cursor-pointer py-2 font-medium text-sky-200">
+      <summary className="cursor-pointer py-2.5 font-medium text-sky-200">
         {t('detector.title')}
       </summary>
       <div className="space-y-2">
@@ -67,9 +67,9 @@ export function DetectorReview({
                 />
               </label>
             )}
-            <p className="text-slate-300">{t('detector.hint')}</p>
             <button
               className={button + ' w-full border-sky-600 bg-sky-900'}
+              title={t('detector.hint')}
               disabled={detector.disabled || (choice === 'file' && !file)}
               onClick={() => {
                 setMinimum(8000);

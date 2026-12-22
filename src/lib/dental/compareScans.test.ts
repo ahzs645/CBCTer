@@ -181,13 +181,14 @@ describe('compareTeeth', { timeout: 30_000 }, () => {
     expect(Math.abs(t13.verticalMm)).toBeLessThan(0.15);
     expect(t13.rotationDeg).toBeLessThan(1);
     expect(t13.measurable).toBe(true);
-    expect(t13.direction).toContain('toward the lips');
+    expect(t13.towards).toEqual(['lips']);
 
     const t22 = byFdi.get(22)!;
     expect(Math.abs(t22.rotationDeg - 5)).toBeLessThan(1);
     expect(t22.rotationKind).toBe('turned');
     expect(t22.translationMm).toBeLessThan(0.15);
     expect(t22.measurable).toBe(true);
+    expect(t22.towards).toEqual([]);
 
     for (const t of c.teeth)
       if (t.fdi !== 13 && t.fdi !== 22) {
@@ -199,8 +200,6 @@ describe('compareTeeth', { timeout: 30_000 }, () => {
     expect(c.referenceFdi).not.toContain(22);
     expect(c.referenceFdi.length).toBe(10);
     expect(c.teeth.slice(0, 2).map((t) => t.fdi)).toEqual([13, 22]);
-    expect(c.summary.join(' ')).toMatch(/Tooth 13 moved 1\.0 mm/);
-    expect(c.summary.join(' ')).toMatch(/Tooth 22 turned 5°/);
 
     // The global matrix undoes the repositioning (after → before).
     const a = teeth[0];
@@ -227,7 +226,6 @@ describe('compareTeeth', { timeout: 30_000 }, () => {
     const { before, after } = scans({ mirrorAfter: true });
     const c = compareTeeth(before, after, { voxelSizeMm: 0.3 });
     expect(c.mirrored).toBe(true);
-    expect(c.summary[0]).toMatch(/swapped/);
     const t13 = c.teeth.find((t) => t.fdi === 13)!;
     expect(t13.afterFdi).toBe(23);
     expect(Math.abs(t13.translationMm - 1)).toBeLessThan(0.15);
@@ -254,8 +252,9 @@ describe('compareTeeth', { timeout: 30_000 }, () => {
     );
     expect(c.teeth).toHaveLength(teeth.length - 1);
     expect(c.teeth.filter((t) => t.measurable).map((t) => t.name).sort()).toEqual(['22', 'A']);
-    expect(c.teeth.find((t) => t.name === 'A')!.direction).toBe('sideways');
-    expect(c.summary.join(' ')).toMatch(/Tooth A moved 1\.0 mm/);
+    const moved = c.teeth.find((t) => t.name === 'A')!;
+    expect(moved.towards).toEqual(['sideways']);
+    expect(Math.abs(moved.translationMm - 1)).toBeLessThan(0.15);
   });
 
   it('uses a given reference list, lists unpaired teeth and flags wear', () => {
@@ -270,7 +269,6 @@ describe('compareTeeth', { timeout: 30_000 }, () => {
     expect(Math.abs(t13.buccalMm - 1)).toBeLessThan(0.15);
     const worn = c.teeth.filter((t) => t.shapeChanged).map((t) => t.fdi);
     expect(worn).toEqual([24]);
-    expect(c.summary.join(' ')).toMatch(/Tooth 24 changed shape/);
   });
 });
 

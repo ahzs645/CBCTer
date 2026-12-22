@@ -21,11 +21,10 @@ test('shows VolView-inspired study controls and crop overlay', async ({ page }) 
   await app.open();
   await app.loadSample();
 
-  await app.openWorkflowTab('Study');
-  await expect(page.getByText('DICOM engine')).toBeVisible();
-  await expect(page.getByText('Layout')).toBeVisible();
+  await app.openWorkflowTab('Tissue');
+  await expect(page.getByText('DICOM reader')).toBeVisible();
 
-  await page.getByLabel('Crop bounds').check();
+  await page.getByLabel('Crop the volume').check();
   await expect(page.getByText(/Crop 0,0,0 to/)).toBeVisible();
   await expect(page).toHaveScreenshot('viewer-crop-controls.png', {
     animations: 'disabled',
@@ -38,9 +37,9 @@ test('enables tissue preset overlay and creates a tissue mask', async ({ page })
   await app.open();
   await app.loadSample();
 
-  await app.openWorkflowTab('Study');
-  await page.getByRole('button', { name: /voxel view only/i }).click();
-  await page.getByRole('option', { name: /tissue preset overlay/i }).click();
+  await app.openWorkflowTab('Tissue');
+  await page.getByRole('button', { name: /scan only/i }).click();
+  await page.getByRole('option', { name: /colour by tissue/i }).click();
   await expect(page.getByText('Soft tissue / skin')).toBeVisible();
   await expect(page.getByText('Compact bone')).toBeVisible();
 

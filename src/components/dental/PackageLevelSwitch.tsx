@@ -30,6 +30,7 @@ export function PackageLevelSwitch({
           className="inline-flex rounded border border-slate-700 p-0.5"
           role="group"
           aria-label={t('dental.package.levelTitle')}
+          title={t('dental.package.levelHint')}
         >
           {levels.map((level) => (
             <Button
@@ -51,7 +52,6 @@ export function PackageLevelSwitch({
           ))}
         </div>
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">{t('dental.package.levelHint')}</p>
     </div>
   );
 }

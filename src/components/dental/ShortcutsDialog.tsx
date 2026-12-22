@@ -5,6 +5,7 @@ import { Button } from '../Button';
 import { useFocusTrap } from './useFocusTrap';
 
 const SHORTCUTS: Array<{ keys: string[]; item: string }> = [
+  { keys: ['Drag'], item: 'drag' },
   { keys: ['N', 'Esc'], item: 'navigate' },
   { keys: ['W'], item: 'contrast' },
   { keys: ['D'], item: 'distance' },
@@ -74,7 +75,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                     key={key}
                     className="min-w-6 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-[11px] text-slate-200"
                   >
-                    {key === 'Wheel' ? t('dental.shortcuts.keys.wheel') : key}
+                    {key === 'Wheel' || key === 'Drag'
+                      ? t(`dental.shortcuts.keys.${key.toLowerCase()}`)
+                      : key}
                   </kbd>
                 ))}
               </dt>

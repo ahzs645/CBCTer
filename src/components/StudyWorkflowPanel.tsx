@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Layers3,
-  Move,
   PencilRuler,
   Scissors,
   Smile,
@@ -22,7 +21,6 @@ import type {
   MaskOperation,
   StudyState,
   StudyTool,
-  ViewerLayoutPreset,
   WatershedSeedKind,
 } from '../domain/types';
 import { createFullCropBounds } from '../domain/studyState';
@@ -109,7 +107,6 @@ interface StudyWorkflowPanelProps {
   onFillMaskHoles: () => void;
   onKeepLargestMaskComponent: () => void;
   onImportProject: (file: File) => void;
-  onSaveLocalProject: () => void;
   onRestoreLocalProject: () => void;
   onSelectMask: (maskId: string) => void;
   onSplitMaskComponents: () => void;
@@ -196,7 +193,6 @@ export function StudyWorkflowPanel({
   onFillMaskHoles,
   onKeepLargestMaskComponent,
   onImportProject,
-  onSaveLocalProject,
   onRestoreLocalProject,
   onSelectMask,
   onSplitMaskComponents,
@@ -267,7 +263,7 @@ export function StudyWorkflowPanel({
   ];
 
   return (
-    <section className="min-w-0 rounded border border-slate-800 bg-slate-950/70 p-2.5">
+    <section className="min-w-0 border-b border-slate-800 p-2.5">
       <div
         className="grid gap-1"
         style={{
@@ -282,12 +278,12 @@ export function StudyWorkflowPanel({
               variant="ghost"
               size="sm"
               pressed={tab === item.id}
-              className="h-8"
+              className="h-11 min-w-0 flex-col gap-0.5 px-0 text-[9.5px] tracking-tight"
               title={item.label}
-              aria-label={item.label}
               onClick={() => setTab(item.id)}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
+              <span className="max-w-full truncate">{item.label}</span>
             </Button>
           );
         })}
@@ -299,95 +295,7 @@ export function StudyWorkflowPanel({
 
       {tab === 'study' ? (
         <div className="mt-3 space-y-3 text-xs text-slate-400">
-          <div className="font-medium text-slate-100">{state.study?.name}</div>
-          <div>
-            {t('workflow.study.images', { count: state.images.length })}
-          </div>
-          <div>
-            {t('workflow.study.dimensions', {
-              dimensions: dimensions.join(' x '),
-            })}
-          </div>
-          <div>
-            {t('workflow.study.spacing', {
-              spacing: spacing.map((item) => item.toFixed(2)).join(' x '),
-            })}
-          </div>
-          <div>
-            {t('workflow.study.activeTool', { tool: state.activeTool })}
-          </div>
-          <label className="block space-y-1">
-            <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              {t('workflow.study.dicomEngine')}
-            </span>
-            <Select
-              block
-              size="sm"
-              value={state.dicomImportEngine}
-              onChange={(value) =>
-                onUpdateStudyViewState({
-                  dicomImportEngine: value as DicomImportEngine,
-                })
-              }
-              options={[
-                {
-                  value: 'custom',
-                  label: t('workflow.study.dicomEngineCustom'),
-                },
-                {
-                  value: 'itk-gdcm',
-                  label: t('workflow.study.dicomEngineItk'),
-                },
-              ]}
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              {t('workflow.study.layout')}
-            </span>
-            <Select
-              block
-              size="sm"
-              value={state.layoutPreset}
-              onChange={(value) =>
-                onUpdateStudyViewState({
-                  layoutPreset: value as ViewerLayoutPreset,
-                })
-              }
-              options={[
-                { value: 'mpr-3d', label: t('workflow.study.layoutMpr3d') },
-                { value: 'mpr-only', label: t('workflow.study.layoutMprOnly') },
-                { value: 'single', label: t('workflow.study.layoutSingle') },
-              ]}
-            />
-          </label>
           <div className="rounded border border-slate-800 bg-slate-950 p-2">
-            <label className="flex items-center gap-2 text-slate-300">
-              <input
-                type="checkbox"
-                className="h-3.5 w-3.5 accent-sky-400"
-                checked={Boolean(state.cropBounds?.enabled)}
-                onChange={(event) =>
-                  onUpdateStudyViewState({
-                    cropBounds: {
-                      ...(state.cropBounds ?? createFullCropBounds(dimensions)),
-                      enabled: event.currentTarget.checked,
-                    },
-                  })
-                }
-              />
-              {t('workflow.study.crop')}
-            </label>
-            <div className="mt-1 text-[11px] text-slate-500">
-              {state.cropBounds
-                ? `${state.cropBounds.min.join(', ')} to ${state.cropBounds.max.join(', ')}`
-                : t('workflow.study.cropFullVolume')}
-            </div>
-          </div>
-          <div className="rounded border border-slate-800 bg-slate-950 p-2">
-            <div className="mb-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              {t('workflow.tissue.title')}
-            </div>
             <Select
               block
               size="sm"
@@ -440,16 +348,65 @@ export function StudyWorkflowPanel({
               ))}
             </div>
           </div>
+          <div className="rounded border border-slate-800 bg-slate-950 p-2">
+            <label className="flex items-center gap-2 text-slate-300">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-sky-400"
+                checked={Boolean(state.cropBounds?.enabled)}
+                onChange={(event) =>
+                  onUpdateStudyViewState({
+                    cropBounds: {
+                      ...(state.cropBounds ?? createFullCropBounds(dimensions)),
+                      enabled: event.currentTarget.checked,
+                    },
+                  })
+                }
+              />
+              {t('workflow.study.crop')}
+            </label>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {state.cropBounds
+                ? `${state.cropBounds.min.join(', ')} to ${state.cropBounds.max.join(', ')}`
+                : t('workflow.study.cropFullVolume')}
+            </div>
+          </div>
+          <details>
+            <summary className="touch-target cursor-pointer py-1">
+              {t('workflow.study.advanced')}
+            </summary>
+            <label className="block space-y-1">
+              <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
+                {t('workflow.study.dicomEngine')}
+              </span>
+              <Select
+                block
+                size="sm"
+                value={state.dicomImportEngine}
+                onChange={(value) =>
+                  onUpdateStudyViewState({
+                    dicomImportEngine: value as DicomImportEngine,
+                  })
+                }
+                options={[
+                  {
+                    value: 'custom',
+                    label: t('workflow.study.dicomEngineCustom'),
+                  },
+                  {
+                    value: 'itk-gdcm',
+                    label: t('workflow.study.dicomEngineItk'),
+                  },
+                ]}
+              />
+            </label>
+          </details>
         </div>
       ) : null}
 
       {tab === 'masks' ? (
         <div className="mt-3 space-y-3">
           <div>
-            <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('workflow.masks.threshold')}
-            </div>
             <Select
               block
               size="sm"
@@ -470,16 +427,19 @@ export function StudyWorkflowPanel({
               <Brush className="h-3.5 w-3.5" aria-hidden="true" />
               {t('workflow.masks.createThresholdMask')}
             </Button>
+            <Button
+              className="mt-1.5"
+              variant="ghost"
+              size="sm"
+              block
+              title={t('workflow.masks.regionGrowInfo')}
+              onClick={() => onRegionGrowFromCursor(selectedThreshold)}
+            >
+              <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('workflow.masks.regionGrow')}
+            </Button>
+            {state.activeMaskId ? (
             <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <Button
-                variant="ghost"
-                size="sm"
-                block
-                onClick={() => onRegionGrowFromCursor(selectedThreshold)}
-              >
-                <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('workflow.masks.regionGrow')}
-              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -531,6 +491,7 @@ export function StudyWorkflowPanel({
                 </Button>
               </div>
             </div>
+            ) : null}
             {maskStatus ? (
               <Button
                 className="mt-2"
@@ -543,16 +504,8 @@ export function StudyWorkflowPanel({
                 {maskStatus} · {t('workflow.masks.cancel')}
               </Button>
             ) : null}
-            <Button
-              className="mt-2"
-              variant={state.activeTool === 'crosshair' ? 'primary' : 'ghost'}
-              size="sm"
-              block
-              onClick={() => onUpdateMaskWorkflow({ activeTool: 'crosshair' })}
-            >
-              <Move className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('workflow.masks.navigate')}
-            </Button>
+            {state.activeMaskId ? (
+            <>
             <div className="mt-2 grid grid-cols-3 gap-1">
               {editTools.map((item) => (
                 <Button
@@ -592,10 +545,10 @@ export function StudyWorkflowPanel({
                 }
               />
             </label>
-            <div className="mt-2 rounded border border-slate-800 bg-slate-950 p-2">
-              <div className="mb-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
+            <details className="mt-2 rounded border border-slate-800 bg-slate-950 p-2">
+              <summary className="touch-target mb-1.5 cursor-pointer text-[11px] text-slate-400">
                 {t('workflow.masks.watershedSeeds')}
-              </div>
+              </summary>
               <Select
                 block
                 size="sm"
@@ -661,7 +614,9 @@ export function StudyWorkflowPanel({
                   count: state.maskWorkflow.watershedSeeds.length,
                 })}
               </button>
-            </div>
+            </details>
+            </>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -808,11 +763,7 @@ export function StudyWorkflowPanel({
                 </div>
               </div>
             ) : null}
-            {state.masks.length === 0 ? (
-              <div className="rounded border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-500">
-                {t('workflow.masks.empty')}
-              </div>
-            ) : (
+            {state.masks.length === 0 ? null : (
               state.masks.map((mask) => (
                 <div
                   key={mask.id}
@@ -897,9 +848,27 @@ export function StudyWorkflowPanel({
 
       {tab === 'surfaces' ? (
         <div className="mt-3 space-y-3 text-xs text-slate-400">
-          <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-            <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('workflow.surfaces.pipeline')}
+          <div
+            className="flex gap-0.5 rounded-md border border-slate-700 p-0.5"
+            role="group"
+            aria-label={t('workflow.surfaces.quality')}
+          >
+            {Object.values(SURFACE_GENERATION_PRESETS).map((preset) => (
+              <Button
+                key={preset.quality}
+                variant="quiet"
+                size="xs"
+                className="flex-1"
+                pressed={surfaceQuality === preset.quality}
+                title={t('workflow.surfaces.presetDetail', {
+                  smooth: preset.smoothIterations,
+                  decimate: Math.round(preset.decimateReduction * 100),
+                })}
+                onClick={() => setSurfaceQuality(preset.quality)}
+              >
+                {t(`workflow.surfaces.qualities.${preset.quality}`)}
+              </Button>
+            ))}
           </div>
           <Button
             variant="primary"
@@ -925,29 +894,6 @@ export function StudyWorkflowPanel({
               {t('workflow.surfaces.cancel')}
             </Button>
           ) : null}
-          {Object.values(SURFACE_GENERATION_PRESETS).map((preset) => (
-            <button
-              key={preset.quality}
-              type="button"
-              className={cn(
-                'w-full rounded border px-2.5 py-2 text-left',
-                surfaceQuality === preset.quality
-                  ? 'border-sky-500/70 bg-sky-500/10'
-                  : 'border-slate-800 bg-slate-950 hover:border-slate-700',
-              )}
-              onClick={() => setSurfaceQuality(preset.quality)}
-            >
-              <div className="font-medium capitalize text-slate-200">
-                {preset.quality}
-              </div>
-              <div className="mt-1 text-slate-500">
-                {t('workflow.surfaces.presetDetail', {
-                  smooth: preset.smoothIterations,
-                  decimate: Math.round(preset.decimateReduction * 100),
-                })}
-              </div>
-            </button>
-          ))}
           <div className="space-y-1.5">
             {state.surfaces.length === 0 ? (
               <div className="rounded border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-500">
@@ -1107,10 +1053,6 @@ export function StudyWorkflowPanel({
 
       {tab === 'export' ? (
         <div className="mt-3 space-y-2 text-xs text-slate-400">
-          <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-            <Waves className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('workflow.export.clientSide')}
-          </div>
           <Button variant="primary" size="sm" block onClick={onExportProject}>
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             {t('workflow.export.downloadProject')}
@@ -1145,27 +1087,9 @@ export function StudyWorkflowPanel({
             <Download className="h-3.5 w-3.5 rotate-180" aria-hidden="true" />
             {t('workflow.export.importProject')}
           </Button>
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              block
-              onClick={onSaveLocalProject}
-            >
-              {t('workflow.export.saveLocal')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              block
-              onClick={onRestoreLocalProject}
-            >
-              {t('workflow.export.restoreLocal')}
-            </Button>
-          </div>
-          <div>{t('workflow.export.masks')}</div>
-          <div>{t('workflow.export.surfaces')}</div>
-          <div>{t('workflow.export.project')}</div>
+          <Button variant="ghost" size="sm" block onClick={onRestoreLocalProject}>
+            {t('workflow.export.restoreLocal')}
+          </Button>
         </div>
       ) : null}
     </section>
