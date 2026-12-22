@@ -1401,7 +1401,8 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             colormap: 'bone',
           }
         : {
-            renderStyle: 'mip',
+            renderStyle: 'lit',
+            look: 'natural',
             threshold: 0.5,
             opacity: 1,
             climLow: 0,

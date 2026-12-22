@@ -34,15 +34,23 @@ export interface CompareOptions {
   reference?: 'all' | number[];
   /** Coarser voxel edge (mm) of the two scans; sets the noise floor (0.3). */
   voxelSizeMm?: number;
+  /**
+   * The after points are already in the before scan's frame (see
+   * `registration/alignScans`). Teeth are then paired by place, so neither
+   * scan needs tooth numbers.
+   */
+  aligned?: boolean;
   /** +1 when increasing z runs toward the head (1); only for wording. */
   superiorSign?: 1 | -1;
 }
 
 export interface ToothMotion {
-  /** Tooth number as in the "before" scan. */
-  fdi: number;
+  /** Tooth number, from the "before" scan if it has one. */
+  fdi: number | null;
   /** Tooth number as in the "after" scan (differs when mirrored). */
-  afterFdi: number;
+  afterFdi: number | null;
+  /** What to call it: the number, or "A", "B"… for teeth without one. */
+  name: string;
   beforeId: string;
   afterId: string;
   arch: 'upper' | 'lower' | null;
@@ -138,7 +146,8 @@ const ROBUST_ROUNDS = 3;
 interface Pair {
   before: ToothCloud;
   after: ToothCloud;
-  fdi: number;
+  fdi: number | null;
+  name: string;
 }
 
 /**
@@ -163,16 +172,29 @@ export function compareTeeth(
   const b = before.filter(usable),
     a = after.filter(usable);
 
-  const direct = pairTeeth(b, a, (f) => f);
-  const mirror = pairTeeth(b, a, (f) => mirrorFdi(f) ?? f);
+  const direct = options.aligned
+    ? pairByPlace(b, a)
+    : pairTeeth(b, a, (f) => f);
+  const mirror = options.aligned
+    ? []
+    : pairTeeth(b, a, (f) => mirrorFdi(f) ?? f);
   if (!direct.length && !mirror.length)
-    throw new Error('No tooth has the same number in both scans.');
+    throw new Error(
+      options.aligned
+        ? 'The two scans have no outlined tooth in the same place.'
+        : 'No tooth has the same number in both scans.',
+    );
 
   // Mirrored numbering: line each pairing's teeth up on their own (same
   // teeth on both sides, so a different field of view can't skew the PCA
   // start) and keep the pairing whose paired teeth actually overlap.
   const trial = (pairs: Pair[]) => {
     if (!pairs.length) return { matrix: new Float64Array(0), score: Infinity };
+    if (options.aligned)
+      return {
+        matrix: Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+        score: 0,
+      };
     const matrix = registerRigid(
       concat(pairs.map((p) => p.after.points)),
       concat(pairs.map((p) => p.before.points)),
@@ -201,7 +223,9 @@ export function compareTeeth(
   const fixedList =
     options.reference !== undefined && options.reference !== 'all';
   const wanted = fixedList ? new Set(options.reference as number[]) : null;
-  let reference = wanted ? pairs.filter((p) => wanted.has(p.fdi)) : pairs;
+  let reference = wanted
+    ? pairs.filter((p) => p.fdi !== null && wanted.has(p.fdi))
+    : pairs;
   if (!reference.length) reference = pairs;
   let global = { matrix: coarse, rms: 0 };
   let fits: ToothFit[] = [];
@@ -271,6 +295,7 @@ export function compareTeeth(
     return {
       fdi: p.fdi,
       afterFdi: p.after.fdi ?? p.fdi,
+      name: p.name,
       beforeId: p.before.id,
       afterId: p.after.id,
       arch,
@@ -318,7 +343,9 @@ export function compareTeeth(
     onlyAfter: after
       .filter((t) => !pairedA.has(t))
       .map((t) => ({ id: t.id, fdi: t.fdi })),
-    referenceFdi: reference.map((p) => p.fdi).sort((x, y) => x - y),
+    referenceFdi: reference
+      .flatMap((p) => p.fdi ?? [])
+      .sort((x, y) => x - y),
     mirrored,
     globalMatrix: Array.from(global.matrix),
     globalRms: global.rms,
@@ -327,7 +354,11 @@ export function compareTeeth(
     shapeFloorMm,
     summary: [],
   };
-  comparison.summary = summarize(comparison, fixedList);
+  comparison.summary = summarize(
+    comparison,
+    fixedList,
+    reference.map((p) => p.name),
+  );
   return comparison;
 }
 
@@ -347,9 +378,32 @@ function pairTeeth(
     const match = byFdi.get(map(t.fdi));
     if (!match) continue;
     used.add(t.fdi);
-    pairs.push({ before: t, after: match, fdi: t.fdi });
+    pairs.push({ before: t, after: match, fdi: t.fdi, name: String(t.fdi) });
   }
   return pairs;
+}
+
+/** Teeth further apart than this (mm) are not the same tooth. */
+const SAME_PLACE_MM = 4;
+
+/** Teeth that are each other's nearest neighbour once the jaws line up. */
+function pairByPlace(before: ToothCloud[], after: ToothCloud[]): Pair[] {
+  const b = before.map((t) => centroid(t.points));
+  const a = after.map((t) => centroid(t.points));
+  const gap = (i: number, j: number) =>
+    Math.hypot(b[i][0] - a[j][0], b[i][1] - a[j][1], b[i][2] - a[j][2]);
+  let unnamed = 0;
+  return before.flatMap((t, i) => {
+    let j = -1;
+    after.forEach((_, k) => {
+      if (j < 0 || gap(i, k) < gap(i, j)) j = k;
+    });
+    if (j < 0 || gap(i, j) > SAME_PLACE_MM) return [];
+    if (before.some((_, k) => gap(k, j) < gap(i, j))) return [];
+    const fdi = t.fdi ?? after[j].fdi;
+    const name = fdi ? String(fdi) : String.fromCharCode(65 + (unnamed++ % 26));
+    return [{ before: t, after: after[j], fdi, name }];
+  });
 }
 
 interface ToothFit {
@@ -602,13 +656,19 @@ function mesialReference(
 // --- wording ----------------------------------------------------------------
 
 function directionWords(
-  fdi: number,
+  fdi: number | null,
   arch: 'upper' | 'lower' | null,
   c: { mesialMm: number; buccalMm: number; verticalMm: number },
   crownSign: number,
   superiorSign: number,
   floor: number,
 ): string {
+  // Without a number neither the jaw nor the side of the arch is known.
+  if (!fdi) return Math.abs(c.verticalMm) > 0.7 * Math.hypot(c.mesialMm, c.buccalMm, c.verticalMm)
+    ? c.verticalMm * superiorSign >= 0
+      ? 'up'
+      : 'down'
+    : 'sideways';
   const anterior = fdi % 10 >= 1 && fdi % 10 <= 3;
   const parts: Array<{ size: number; words: string }> = [
     {
@@ -654,20 +714,26 @@ function directionWords(
 const mm = (v: number) => `${v.toFixed(1)} mm`;
 const deg = (v: number) => `${Math.round(v)}°`;
 
-function listFdi(values: number[]): string {
+function listFdi(values: Array<number | string>): string {
   return values.length <= 1
     ? values.join('')
     : `${values.slice(0, -1).join(', ')} and ${values[values.length - 1]}`;
 }
 
-function summarize(c: ScanComparison, fixedList: boolean): string[] {
+function summarize(
+  c: ScanComparison,
+  fixedList: boolean,
+  references: string[],
+): string[] {
+  const sorted = (names: string[]) =>
+    [...names].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
   const out: string[] = [];
   if (c.mirrored)
     out.push(
       'The tooth numbers in the later scan are swapped left to right; teeth were matched by position and are named as in the earlier scan.',
     );
   out.push(
-    `The scans were lined up on ${c.referenceFdi.length === 1 ? 'tooth' : 'teeth'} ${listFdi(c.referenceFdi)}${fixedList ? ' (as chosen)' : ''}.`,
+    `The scans were lined up on ${references.length === 1 ? 'tooth' : 'teeth'} ${listFdi(sorted(references))}${fixedList ? ' (as chosen)' : ''}.`,
   );
   for (const t of c.teeth) {
     if (!t.measurable) continue;
@@ -679,25 +745,24 @@ function summarize(c: ScanComparison, fixedList: boolean): string[] {
       : '';
     let sentence: string;
     if (t.translationMm > c.noiseFloorMm)
-      sentence = `Tooth ${t.fdi} moved ${mm(t.translationMm)} (${t.direction})${rotation ? ` and ${rotation}` : ''}`;
-    else if (rotation) sentence = `Tooth ${t.fdi} ${rotation}`;
-    else sentence = `Tooth ${t.fdi} shifted ${mm(t.movementMm)}`;
+      sentence = `Tooth ${t.name} moved ${mm(t.translationMm)} (${t.direction})${rotation ? ` and ${rotation}` : ''}`;
+    else if (rotation) sentence = `Tooth ${t.name} ${rotation}`;
+    else sentence = `Tooth ${t.name} shifted ${mm(t.movementMm)}`;
     if (t.tipMm !== null && t.tipMm > c.noiseFloorMm)
       sentence += `; its crown tip moved ${mm(t.tipMm)}`;
     out.push(`${sentence}.`);
   }
   const still = c.teeth
     .filter((t) => !t.measurable)
-    .map((t) => t.fdi)
-    .sort((x, y) => x - y);
+    .map((t) => t.name);
   if (still.length)
     out.push(
-      `${still.length === 1 ? 'Tooth' : 'Teeth'} ${listFdi(still)}: no measurable movement (under ${mm(c.noiseFloorMm)}).`,
+      `${still.length === 1 ? 'Tooth' : 'Teeth'} ${listFdi(sorted(still))}: no measurable movement (under ${mm(c.noiseFloorMm)}).`,
     );
   for (const t of c.teeth)
     if (t.shapeChanged)
       out.push(
-        `Tooth ${t.fdi} changed shape by up to ${mm(t.shapeChangeMm)} (wear, a chip, a filling or a crown can do this; so can a segmentation difference).`,
+        `Tooth ${t.name} changed shape by up to ${mm(t.shapeChangeMm)} (wear, a chip, a filling or a crown can do this; so can a segmentation difference).`,
       );
   const named = (list: Array<{ fdi: number | null }>) =>
     list.filter((t) => t.fdi).map((t) => t.fdi as number);

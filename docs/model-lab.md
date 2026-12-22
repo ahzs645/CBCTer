@@ -29,7 +29,9 @@ needs roughly 40 minutes on a CPU, which is why it stays a GPU step
 - **Teeth in 3D**: open the jaw, spread the teeth apart, tap one to select it.
 - **Tooth focus, charting, notes and measurements** per tooth.
 - **STL export** of single teeth, crowns or a printable arch.
-- **Compare** outlines from two models, or two scans of the same person.
+- **Compare** outlines from two models, or line up two scans of the same person,
+  even from different machines ([how](viewer-controls.md#two-scans-together)).
+- **3D looks**: see-through bone with every tooth in its own colour.
 
 ## Grey values decide whether detection works
 

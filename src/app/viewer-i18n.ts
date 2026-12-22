@@ -65,6 +65,8 @@ export function useVolumeViewport3DLabels(): VolumeViewport3DLabels {
   return useMemo<VolumeViewport3DLabels>(
     () => ({
       render: t('volumeViewport3d.render'),
+      adjust: t('volumeViewport3d.adjust'),
+      colorTeeth: t('volumeViewport3d.colorTeeth'),
       snapshot: t('volumeViewport3d.snapshot'),
       importObj: t('volumeViewport3d.importObj'),
       resetView: t('volumeViewport3d.resetView'),
@@ -80,11 +82,12 @@ export function useVolumeViewport3DLabels(): VolumeViewport3DLabels {
       objCount: (count) => t('volumeViewport3d.objCount', { count }),
       previewError: t('volumeViewport3d.previewError'),
       presets: {
-        default: t('volumeViewport3d.presets.default'),
-        bone: t('volumeViewport3d.presets.bone'),
-        soft: t('volumeViewport3d.presets.soft'),
+        natural: t('volumeViewport3d.presets.natural'),
+        glass: t('volumeViewport3d.presets.glass'),
+        skin: t('volumeViewport3d.presets.skin'),
+        surface: t('volumeViewport3d.presets.surface'),
         xray: t('volumeViewport3d.presets.xray'),
-        custom: t('volumeViewport3d.presets.custom'),
+        densest: t('volumeViewport3d.presets.densest'),
       },
       colormaps: {
         grayscale: t('volumeViewport3d.colormaps.grayscale'),

@@ -4,6 +4,7 @@ import {
   editsFromLinkParams,
   editsToLinkParams,
   hasEdits,
+  sanitizeEdits,
 } from './caseEdits';
 
 describe('case edits', () => {
@@ -45,6 +46,18 @@ describe('case edits', () => {
 });
 
 describe('addedTeethRegion', () => {
+  it('keeps numbers and sides taken over from another scan', () => {
+    const kept = sanitizeEdits({
+      mirroredScan: true,
+      toothNumbers: { a: 13, b: 99, c: 'x' },
+    });
+    expect(kept).toMatchObject({
+      mirroredScan: true,
+      toothNumbers: { a: 13 },
+    });
+    expect(hasEdits(kept)).toBe(true);
+  });
+
   it('places each added tooth with its own value, clipped to the box', () => {
     const tooth = {
       id: 'a',

@@ -55,7 +55,16 @@ export interface VolumeViewport3DLabels {
   fps: (value: number) => string;
   objCount: (count: number) => string;
   previewError: string;
-  presets: { default: string; bone: string; soft: string; xray: string; custom: string };
+  adjust: string;
+  colorTeeth: string;
+  presets: {
+    natural: string;
+    glass: string;
+    skin: string;
+    surface: string;
+    xray: string;
+    densest: string;
+  };
   colormaps: { grayscale: string; bone: string; hot: string; viridis: string };
   axisViews: ToggleLabels;
   sidebar: ToggleLabels;
@@ -63,11 +72,13 @@ export interface VolumeViewport3DLabels {
 }
 
 export const defaultVolumeViewport3DLabels: VolumeViewport3DLabels = {
-  render: 'Render',
-  snapshot: 'PNG',
-  importObj: 'OBJ',
+  render: 'Look',
+  adjust: 'Adjust the look',
+  colorTeeth: 'Colour teeth',
+  snapshot: 'Save as picture',
+  importObj: 'Add an OBJ model',
   resetView: 'Reset view',
-  threshold: 'Threshold',
+  threshold: 'Hide less dense tissue',
   opacity: 'Opacity',
   colormap: 'Colormap',
   grid: 'Reference grid',
@@ -79,11 +90,12 @@ export const defaultVolumeViewport3DLabels: VolumeViewport3DLabels = {
   objCount: (count) => `${count} OBJ`,
   previewError: '3D preview failed',
   presets: {
-    default: 'Default',
-    bone: 'Bone surface',
-    soft: 'Soft tissue',
+    natural: 'Bone and teeth',
+    glass: 'See-through',
+    skin: 'Skin over bone',
+    surface: 'Solid surface',
     xray: 'X-ray',
-    custom: 'Custom',
+    densest: 'Densest parts',
   },
   colormaps: {
     grayscale: 'Grayscale',

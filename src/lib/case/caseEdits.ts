@@ -21,6 +21,13 @@ export interface AddedTooth {
 export interface CaseEdits {
   /** Show left/right tooth numbers swapped (the model mirrored them). */
   swapSides?: boolean;
+  /**
+   * The scan itself is stored as a mirror image, found by lining it up with a
+   * scan that records its orientation: left and right trade places.
+   */
+  mirroredScan?: boolean;
+  /** Tooth numbers taken over from another scan, by tooth id. */
+  toothNumbers?: Record<string, number>;
   /** Pairs of tooth ids shown and exported as one tooth. */
   mergedPairs?: Array<[string, string]>;
   /** Teeth the model missed, outlined by hand. */
@@ -38,6 +45,8 @@ export function caseKey(volumeSha256: string, name: string) {
 export function hasEdits(edits: CaseEdits) {
   return Boolean(
     edits.swapSides ||
+    edits.mirroredScan ||
+    (edits.toothNumbers && Object.keys(edits.toothNumbers).length) ||
     edits.mergedPairs?.length ||
     edits.addedTeeth?.length ||
     edits.hiddenTeeth?.length ||
@@ -46,11 +55,21 @@ export function hasEdits(edits: CaseEdits) {
   );
 }
 
+const isFdi = (value: unknown) =>
+  typeof value === 'number' && /^[1-4][1-8]$/.test(String(value));
+
 export function sanitizeEdits(value: unknown): CaseEdits {
   if (!value || typeof value !== 'object') return {};
   const v = value as Record<string, unknown>;
   const out: CaseEdits = {};
   if (v.swapSides === true) out.swapSides = true;
+  if (v.mirroredScan === true) out.mirroredScan = true;
+  if (v.toothNumbers && typeof v.toothNumbers === 'object')
+    out.toothNumbers = Object.fromEntries(
+      Object.entries(v.toothNumbers as Record<string, unknown>).filter(
+        ([, fdi]) => isFdi(fdi),
+      ),
+    ) as Record<string, number>;
   if (Array.isArray(v.mergedPairs))
     out.mergedPairs = v.mergedPairs.filter(
       (p): p is [string, string] =>

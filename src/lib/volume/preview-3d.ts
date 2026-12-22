@@ -1,5 +1,6 @@
 import type { LoadedVolume, PreparedVolumeFor3D, Vec3 } from '../../types';
 import { clamp } from './math';
+import { tissueLevels } from './tissueLevels';
 
 const MAX_3D_TEXTURE_EDGE = 512;
 const HISTOGRAM_BINS = 4096;
@@ -125,6 +126,18 @@ function estimatePreviewThreshold(
 }
 
 export function prepareVolumeFor3D(volume: LoadedVolume): PreparedVolumeFor3D {
+  const prepared = reduceVolume(volume);
+  const voxels = prepared.voxels;
+  const histogram = new Uint32Array(256);
+  const stride = Math.max(1, Math.floor(voxels.length / 2_000_000));
+  for (let i = 0; i < voxels.length; i += stride) histogram[voxels[i]] += 1;
+  return {
+    ...prepared,
+    tissue: tissueLevels(histogram, prepared.scalarRange),
+  };
+}
+
+function reduceVolume(volume: LoadedVolume): PreparedVolumeFor3D {
   const full = {
     dimensions: volume.meta.dimensions,
     sourceDimensions: volume.meta.dimensions,

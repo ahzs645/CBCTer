@@ -109,6 +109,7 @@ export function buildIsolatedVolume(options: {
   teeth: ToothInstance[];
   scalarRange: [number, number];
   threshold: number;
+  tissue?: PreparedVolumeFor3D['tissue'];
   context?: boolean;
   maxEdge?: number;
 }): PreparedVolumeFor3D {
@@ -148,6 +149,7 @@ export function buildIsolatedVolume(options: {
     voxels,
     scalarRange,
     threshold: options.threshold,
+    tissue: options.tissue,
     downsampled: step > 1,
     cropped: true,
   };

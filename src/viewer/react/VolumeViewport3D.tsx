@@ -8,6 +8,7 @@ import {
   Ratio,
   RotateCcw,
   SlidersHorizontal,
+  Smile,
   Upload,
 } from 'lucide-react';
 import {
@@ -26,6 +27,7 @@ import {
   type VolumeRenderOptions,
   type SurfaceMeshPreview,
   type ObjMeshPreview,
+  type ToothLabels,
   type VolumeViewPreset,
 } from '../core';
 import type { PreparedVolumeFor3D, VolumeCursor } from '../../types';
@@ -48,12 +50,23 @@ const VIEW_PRESETS: { id: VolumeViewPreset; label: string }[] = [
   { id: 'bottom', label: 'Bo' },
 ];
 
-const RENDER_PRESETS: Record<string, Partial<VolumeRenderOptions>> = {
-  default: { renderStyle: 'mip', threshold: 0.5, opacity: 1, climLow: 0, climHigh: 1 },
-  bone: { renderStyle: 'iso', threshold: 0.38, opacity: 1, climLow: 0, climHigh: 1 },
-  soft: { renderStyle: 'mip', threshold: 0.5, opacity: 0.65, climLow: 0.05, climHigh: 0.6 },
-  xray: { renderStyle: 'mip', threshold: 0.5, opacity: 0.35, climLow: 0, climHigh: 1 },
+type Preset = 'natural' | 'glass' | 'skin' | 'surface' | 'xray' | 'densest';
+
+const RENDER_PRESETS: Record<Preset, Partial<VolumeRenderOptions>> = {
+  natural: { renderStyle: 'lit', look: 'natural' },
+  glass: { renderStyle: 'lit', look: 'glass' },
+  skin: { renderStyle: 'lit', look: 'skin' },
+  surface: { renderStyle: 'iso' },
+  xray: { renderStyle: 'xray', climLow: 0.05, climHigh: 0.6 },
+  densest: { renderStyle: 'mip', climLow: 0, climHigh: 1 },
 };
+const presetOf = (options: Partial<VolumeRenderOptions>) =>
+  (Object.keys(RENDER_PRESETS) as Preset[]).find(
+    (key) =>
+      RENDER_PRESETS[key].renderStyle === options.renderStyle &&
+      (options.renderStyle !== 'lit' ||
+        RENDER_PRESETS[key].look === (options.look ?? 'natural')),
+  );
 
 function formatVolumeInfo(volume: PreparedVolumeFor3D): string {
   const dimensions = volume.dimensions.join('x');
@@ -76,6 +89,10 @@ interface VolumeViewport3DProps {
   className?: string;
   surfaces?: SurfaceMeshPreview[];
   cropBounds?: CropBounds;
+  /** Outlined teeth on this volume's grid; `null` until they are read. */
+  teeth?: ToothLabels | null;
+  /** Called when tooth colours are switched on, so they can be read then. */
+  onWantTeeth?: () => void;
   /** Place the controls at the top edge (no pane header drawn over it). */
   flushTop?: boolean;
 }
@@ -106,6 +123,8 @@ export const VolumeViewport3D = memo(
         className,
         surfaces = [],
         cropBounds,
+        teeth = null,
+        onWantTeeth,
         flushTop = false,
       },
       ref,
@@ -118,10 +137,12 @@ export const VolumeViewport3D = memo(
   const [fps, setFps] = useState<number | null>(null);
   const [contextStatus, setContextStatus] =
     useState<'ok' | 'lost' | 'restored'>('ok');
-  const [planesVisible, setPlanesVisible] = useState(true);
+  const [planesVisible, setPlanesVisible] = useState(false);
   const planesVisibleRef = useRef(planesVisible);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [preset, setPreset] = useState('default');
+  const [preset, setPreset] = useState<Preset>('natural');
+  const [colorTeeth, setColorTeeth] = useState(false);
+  const teethRef = useRef(teeth);
   const [threshold, setThreshold] = useState(0.5);
   const [opacity, setOpacity] = useState(1);
   const [colormap, setColormap] = useState<VolumeColormap>('grayscale');
@@ -132,7 +153,7 @@ export const VolumeViewport3D = memo(
   const objMeshesRef = useRef<ObjMeshPreview[]>([]);
   const cropBoundsRef = useRef<CropBounds | undefined>(cropBounds);
   const renderOptsRef = useRef<Partial<VolumeRenderOptions>>(
-    RENDER_PRESETS.default,
+    RENDER_PRESETS.natural,
   );
 
   const applyRender = (partial: Partial<VolumeRenderOptions>) => {
@@ -141,11 +162,19 @@ export const VolumeViewport3D = memo(
   };
 
   const applyPreset = (key: string) => {
-    const next = RENDER_PRESETS[key] ?? RENDER_PRESETS.default;
-    setPreset(key);
-    setThreshold(next.threshold ?? 0.5);
-    setOpacity(next.opacity ?? 1);
+    const next = { threshold: 0.5, opacity: 1, ...RENDER_PRESETS[key as Preset] };
+    setPreset(key as Preset);
+    setThreshold(next.threshold);
+    setOpacity(next.opacity);
     applyRender(next);
+  };
+  const toggleTeeth = () => {
+    const next = !colorTeeth;
+    setColorTeeth(next);
+    if (next) onWantTeeth?.();
+    // Only the lit looks can carry colours.
+    if (next && RENDER_PRESETS[preset].renderStyle !== 'lit') applyPreset('natural');
+    applyRender({ colorTeeth: next });
   };
 
   const downloadSnapshot = () => {
@@ -201,7 +230,8 @@ export const VolumeViewport3D = memo(
       if (partial.opacity !== undefined) setOpacity(partial.opacity);
       if (partial.threshold !== undefined) setThreshold(partial.threshold);
       if (partial.colormap !== undefined) setColormap(partial.colormap);
-      if (partial.renderStyle !== undefined) setPreset('custom');
+      const known = partial.renderStyle && presetOf(partial);
+      if (known) setPreset(known);
     },
     frameSurfaces: () => {
       instanceRef.current?.frameSurfaces();
@@ -222,6 +252,11 @@ export const VolumeViewport3D = memo(
     surfacesRef.current = surfaces;
     instanceRef.current?.setSurfaceMeshes(surfaces);
   }, [surfaces]);
+
+  useEffect(() => {
+    teethRef.current = teeth;
+    instanceRef.current?.setTeeth(teeth);
+  }, [teeth]);
 
   useEffect(() => {
     objMeshesRef.current = objMeshes;
@@ -286,6 +321,7 @@ export const VolumeViewport3D = memo(
           instance.setGridVisible(gridVisibleRef.current);
           instance.setSurfaceMeshes(surfacesRef.current);
           instance.setObjMeshes(objMeshesRef.current);
+          instance.setTeeth(teethRef.current);
           instance.setCropBounds(cropBoundsRef.current);
           instance.setRenderOptions(renderOptsRef.current);
           cleanup = instance.dispose;
@@ -376,43 +412,62 @@ export const VolumeViewport3D = memo(
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               variant="overlay"
               size="sm"
+              aria-label={labels.adjust}
+              title={labels.adjust}
+              aria-expanded={panelOpen}
               onClick={() => setPanelOpen((open) => !open)}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              {labels.render}
             </Button>
-            <Button variant="overlay" size="sm" onClick={downloadSnapshot}>
+            <Select
+              size="sm"
+              aria-label={labels.render}
+              value={preset}
+              onChange={applyPreset}
+              options={(Object.keys(RENDER_PRESETS) as Preset[]).map(
+                (value) => ({ value, label: labels.presets[value] }),
+              )}
+            />
+            {onWantTeeth ? (
+              <Button
+                variant="overlay"
+                size="sm"
+                aria-pressed={colorTeeth}
+                className={cn(
+                  'whitespace-nowrap',
+                  colorTeeth && 'text-sky-200 ring-1 ring-sky-400',
+                )}
+                onClick={toggleTeeth}
+              >
+                <Smile className="h-3.5 w-3.5" aria-hidden="true" />
+                {labels.colorTeeth}
+              </Button>
+            ) : null}
+            <Button
+              variant="overlay"
+              size="sm"
+              aria-label={labels.snapshot}
+              title={labels.snapshot}
+              onClick={downloadSnapshot}
+            >
               <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-              {labels.snapshot}
             </Button>
             <Button
               variant="overlay"
               size="sm"
+              aria-label={labels.importObj}
+              title={labels.importObj}
               onClick={() => objInputRef.current?.click()}
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              {labels.importObj}
             </Button>
           </div>
           {panelOpen ? (
             <div className="w-56 space-y-2.5 rounded-lg bg-slate-950/85 p-2.5 ring-1 ring-white/10">
-              <Select
-                size="sm"
-                block
-                value={preset}
-                onChange={applyPreset}
-                options={[
-                  { value: 'default', label: labels.presets.default },
-                  { value: 'bone', label: labels.presets.bone },
-                  { value: 'soft', label: labels.presets.soft },
-                  { value: 'xray', label: labels.presets.xray },
-                  { value: 'custom', label: labels.presets.custom },
-                ]}
-              />
               <RangeField
                 label={labels.threshold}
                 min={2}
@@ -433,6 +488,7 @@ export const VolumeViewport3D = memo(
                   applyRender({ opacity: value / 100 });
                 }}
               />
+              {RENDER_PRESETS[preset].renderStyle === 'lit' ? null : (
               <label className="block">
                 <span className="mb-1 block text-xs text-slate-400">
                   {labels.colormap}
@@ -454,6 +510,7 @@ export const VolumeViewport3D = memo(
                   ]}
                 />
               </label>
+              )}
               <button
                 type="button"
                 onClick={() => setGridVisible((visible) => !visible)}

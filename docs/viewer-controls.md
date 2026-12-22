@@ -31,6 +31,39 @@ Everything is reference-only; it is not a diagnostic device.
 - **Find teeth** runs the tooth detector on a scan without outlines. Once there
   are outlines the same button reads *Review teeth*.
 
+### 3D looks
+
+The menu in the 3D pane picks how the scan is drawn:
+
+| Look | Shows |
+| --- | --- |
+| Bone and teeth | Lit bone and teeth with soft shadows (default) |
+| See-through | Glassy bone, solid enamel |
+| Skin over bone | Soft tissue with bone showing where it is cut |
+| Solid surface | One hard surface at the bone level |
+| X-ray | Average along each line of sight |
+| Densest parts | The brightest point along each line of sight |
+
+*Colour teeth* (streamed viewer, scans with outlines) paints each outlined
+tooth and lets the bone go translucent so the roots show. The sliders button
+opens *Hide less dense tissue* and *Opacity*. The bone level comes from the
+scan's own greys, so scans without calibrated values work too. The picture is
+coarser while you turn it and sharpens when you stop.
+
+### Two scans together
+
+*Compare with another scan* (streamed viewer, side panel) lines two scans up by
+the bone and teeth they share. They can come from different machines, dates and
+fields of view, and need no outlines or tooth numbers. *See both scans together*
+then fades between them, alternates squares, or colours the differences.
+
+- Teeth outlined in both are paired by place and their movement is listed.
+- Teeth without a number can take the other scan's.
+- If one scan is stored as a mirror image the panel says so, and which one when
+  only the other records its orientation. *Correct left and right* changes the
+  side labels and tooth numbers; the picture itself is not turned over.
+- Scans that share too little are refused rather than lined up badly.
+
 ### Keyboard shortcuts
 
 | Keys | Action |

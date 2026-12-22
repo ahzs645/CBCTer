@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Layers, X } from 'lucide-react';
 import { Hint } from './PanelSection';
 import { useTranslation } from '../../i18n';
 import type { ScanComparison } from '../../lib/dental/compareScans';
@@ -18,13 +18,26 @@ export function ScanComparePanel({
   onOpenAfterScan,
   onGoToTooth,
   onClose,
+  onShowBoth,
+  mirrored,
+  onFixSides,
+  numbers = 0,
+  onTakeNumbers,
 }: {
   comparison: ScanComparison | null;
   busy: boolean;
   status: string;
   onOpenAfterScan: () => void;
-  onGoToTooth?: (fdi: number) => void;
+  onGoToTooth?: (id: string) => void;
   onClose?: () => void;
+  /** Open both scans in one picture; set once they are lined up. */
+  onShowBoth?: () => void;
+  /** Which scan is stored as a mirror image, if either is. */
+  mirrored?: 'this' | 'other' | 'unknown' | null;
+  onFixSides?: () => void;
+  /** Teeth here without a number that have one in the other scan. */
+  numbers?: number;
+  onTakeNumbers?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -36,7 +49,7 @@ export function ScanComparePanel({
           disabled={busy}
           onClick={onOpenAfterScan}
         >
-          {comparison
+          {onShowBoth
             ? t('dental.compare.openAnother')
             : t('dental.compare.open')}
         </Button>
@@ -57,6 +70,34 @@ export function ScanComparePanel({
           {status}
         </p>
       ) : null}
+      {onShowBoth ? (
+        <Button
+          variant="primary"
+          className="min-h-8 w-full px-2.5 text-xs"
+          onClick={onShowBoth}
+        >
+          <Layers className="h-4 w-4" aria-hidden="true" />
+          {t('dental.linked.open')}
+        </Button>
+      ) : null}
+      {mirrored ? (
+        <div role="alert" className="space-y-1.5 rounded border border-amber-400/40 bg-amber-950/40 px-2 py-1.5 text-amber-100">
+          <p>{t(`dental.linked.flipped.${mirrored}`)}</p>
+          {mirrored === 'this' ? (
+            <Button variant="secondary" size="xs" onClick={onFixSides}>
+              {t('dental.linked.fixSides')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {numbers ? (
+        <div className="space-y-1.5 rounded border border-sky-500/40 bg-sky-950/40 px-2 py-1.5">
+          <p>{t('dental.linked.numbersFound', { count: numbers })}</p>
+          <Button variant="secondary" size="xs" onClick={onTakeNumbers}>
+            {t('dental.linked.takeNumbers')}
+          </Button>
+        </div>
+      ) : null}
       {comparison ? (
         <Results comparison={comparison} onGoToTooth={onGoToTooth} />
       ) : null}
@@ -72,7 +113,7 @@ function Results({
   onGoToTooth,
 }: {
   comparison: ScanComparison;
-  onGoToTooth?: (fdi: number) => void;
+  onGoToTooth?: (id: string) => void;
 }) {
   const { t: tr } = useTranslation();
   const { teeth, noiseFloorMm, angleFloorDeg } = comparison;
@@ -130,13 +171,13 @@ function Results({
                           'rounded underline-offset-2 hover:underline',
                           FOCUS_RING,
                         )}
-                        title={tr('dental.compare.goTo', { fdi: t.fdi })}
-                        onClick={() => onGoToTooth(t.fdi)}
+                        title={tr('dental.compare.goTo', { fdi: t.name })}
+                        onClick={() => onGoToTooth(t.beforeId)}
                       >
-                        {t.fdi}
+                        {t.name}
                       </button>
                     ) : (
-                      t.fdi
+                      t.name
                     )}
                     {t.reference ? (
                       <span

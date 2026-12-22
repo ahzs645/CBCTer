@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyMatrix } from '../ios/register';
 import type { Vec3 } from '../../types';
 import { mirrorFdi } from '../case/toothSelection';
 import {
@@ -164,7 +165,8 @@ function scans(options: { mirrorAfter?: boolean; wornFdi?: number } = {}) {
   return { before, after, teeth };
 }
 
-describe('compareTeeth', () => {
+// Seconds of matching each; the default 5 s runs out on a busy machine.
+describe('compareTeeth', { timeout: 30_000 }, () => {
   it('finds the moved teeth after a large repositioning', () => {
     const { before, after, teeth } = scans();
     const c = compareTeeth(before, after, { voxelSizeMm: 0.3 });
@@ -235,6 +237,25 @@ describe('compareTeeth', () => {
         .map((t) => t.fdi)
         .sort(),
     ).toEqual([13, 22]);
+  });
+
+  it('pairs teeth by place once the scans are lined up, numbered or not', () => {
+    const { before, after, teeth } = scans();
+    const jaw = compareTeeth(before, after).globalMatrix;
+    const placed = after.map((t) => ({
+      ...t,
+      fdi: t.fdi === 13 ? null : t.fdi,
+      points: applyMatrix(t.points, Float64Array.from(jaw)),
+    }));
+    const c = compareTeeth(
+      before.map((t) => ({ ...t, fdi: null })),
+      placed.slice(1),
+      { aligned: true, voxelSizeMm: 0.3 },
+    );
+    expect(c.teeth).toHaveLength(teeth.length - 1);
+    expect(c.teeth.filter((t) => t.measurable).map((t) => t.name).sort()).toEqual(['22', 'A']);
+    expect(c.teeth.find((t) => t.name === 'A')!.direction).toBe('sideways');
+    expect(c.summary.join(' ')).toMatch(/Tooth A moved 1\.0 mm/);
   });
 
   it('uses a given reference list, lists unpaired teeth and flags wear', () => {

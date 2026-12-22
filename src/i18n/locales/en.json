@@ -476,18 +476,19 @@
     "showPlanesShort": "Planes on",
     "hidePlanesLong": "Hide planes",
     "showPlanesLong": "Show planes",
-    "render": "Render",
-    "snapshot": "PNG",
-    "importObj": "OBJ",
+    "render": "Look",
+    "snapshot": "Save as picture",
+    "importObj": "Add an OBJ model",
     "resetView": "Reset view",
-    "threshold": "Threshold",
+    "threshold": "Hide less dense tissue",
     "opacity": "Opacity",
     "presets": {
-      "default": "Default",
-      "bone": "Bone surface",
-      "soft": "Soft tissue",
+      "natural": "Bone and teeth",
+      "glass": "See-through",
+      "skin": "Skin over bone",
+      "surface": "Solid surface",
       "xray": "X-ray",
-      "custom": "Custom"
+      "densest": "Densest parts"
     },
     "colormap": "Colormap",
     "colormaps": {
@@ -503,7 +504,9 @@
     "objCount": "{{count}} OBJ",
     "contextLost": "WebGL context lost",
     "contextRestored": "WebGL context restored",
-    "previewError": "3D preview failed"
+    "previewError": "3D preview failed",
+    "colorTeeth": "Colour teeth",
+    "adjust": "Adjust the look"
   },
   "errors": {
     "failedToLoadSelectedScanFolder": "Failed to load the selected scan folder.",
@@ -932,11 +935,11 @@
       "multiTitle": "Or Ctrl/⌘-click teeth"
     },
     "compare": {
-      "openAnother": "Open another later scan…",
-      "open": "Open a later scan…",
+      "openAnother": "Open another scan…",
+      "open": "Open another scan…",
       "close": "Close comparison",
-      "disclaimer": "Compares tooth positions only. Small differences can come from scan noise; ask your orthodontist to confirm.",
-      "caption": "Change since the earlier scan, largest first",
+      "disclaimer": "Lines up another scan of the same mouth, even one from another machine or covering another part, and compares tooth positions. Small differences can come from scan noise; ask your orthodontist to confirm.",
+      "caption": "Change from this scan to the other, largest first",
       "tooth": "Tooth",
       "moved": "Moved",
       "direction": "Direction",
@@ -989,7 +992,6 @@
       "addNotFound": "No tooth found there. Click on the crown of the tooth.",
       "addDone": "{{name}} added. Saved on this device.",
       "compareOpening": "Opening the other scan…",
-      "compareNoTeeth": "The other scan has no tooth outlines. Open it on its own first and propose them.",
       "compareReading": "Reading {{scan}}: tooth {{n}} of {{total}}…",
       "thisScan": "this scan",
       "otherScan": "the other scan",
@@ -1148,6 +1150,47 @@
         "lower": "Lower"
       },
       "aboutJaw": "The jaw opens about an estimated joint line, not a measured one."
+    },
+    "linked": {
+      "title": "Both scans together",
+      "open": "See both scans together",
+      "close": "Close",
+      "plane": "Direction",
+      "planes": {
+        "axial": "From above",
+        "coronal": "From the front",
+        "sagittal": "From the side"
+      },
+      "slice": "Slice: {{plane}}",
+      "how": "How to combine",
+      "modes": {
+        "blend": "Fade",
+        "squares": "Squares",
+        "colours": "Colours"
+      },
+      "squaresHint": "Squares alternate between the scans. Edges that run on unbroken from square to square line up.",
+      "coloursHint": "Grey: both scans agree. Green: brighter in this scan. Violet: brighter in the other one.",
+      "thisScan": "This scan",
+      "otherScan": "Other scan",
+      "mix": "Fade from this scan to the other",
+      "jump": "Show in slices",
+      "aboutShort": "Lined up by the bone and teeth both scans show.",
+      "about": "Lined up automatically from the reduced previews. Areas only one scan covers show that scan alone. Different machines use different greys, so a brightness change is not by itself a change in the mouth.",
+      "doubtful": "The scans could only be lined up roughly. Check with Squares that the teeth run on before relying on this.",
+      "mirrored": "One of the scans is stored as a mirror image. The other scan is turned over here to match this one.",
+      "aligning": "Lining the scans up… {{percent}}%",
+      "failed": "These scans could not be lined up. They may show different parts of the mouth, or different people.",
+      "done": "Lined up with {{name}}.",
+      "flipped": {
+        "this": "This scan is stored as a mirror image: compared with the other scan, which records its orientation, left and right are swapped here.",
+        "other": "The other scan is stored as a mirror image. Left and right are correct in this one.",
+        "unknown": "One of the two scans is stored as a mirror image, and it is not clear which. Check left and right against a tooth you know."
+      },
+      "fixSides": "Correct left and right",
+      "sidesFixed": "This scan is stored as a mirror image; left and right are corrected.",
+      "numbersFound_one": "The other scan has a number for {{count}} tooth without one here.",
+      "numbersFound_other": "The other scan has numbers for {{count}} teeth without one here.",
+      "takeNumbers": "Use its numbers"
     }
   },
   "streaming": {

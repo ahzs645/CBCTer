@@ -27,7 +27,11 @@ import {
 } from 'react';
 import type { ViewerApp } from '../app/useViewerApp';
 import { useCompactViewerLayout } from '../app/viewer-layout';
-import { useAxisViewportLabels, appViewerTheme } from '../app/viewer-i18n';
+import {
+  useAxisViewportLabels,
+  useVolumeViewport3DLabels,
+  appViewerTheme,
+} from '../app/viewer-i18n';
 import { useTiltScroll } from '../app/useTiltScroll';
 import { ErrorBoundary } from '../app/ErrorBoundary';
 import { buildShareLink } from '../app/shareLink';
@@ -114,7 +118,20 @@ import { downloadText } from '../lib/dental/snapshot';
 import { CanalPanel, type CanalSide } from '../components/dental/CanalPanel';
 import { LayerList } from '../components/dental/LayerList';
 import { localToothLabel } from '../components/dental/toothNames';
+import {
+  LinkedScansView,
+  type LinkedScans,
+} from '../components/dental/LinkedScansView';
 import { PanoramaView } from '../components/dental/PanoramaView';
+import { loadVolumeFromFolder } from '../lib/import/load-volume';
+import { downsampleVolumeHalf } from '../lib/import/scanPackage';
+import { alignScansInWorker } from '../lib/registration/alignClient';
+import { invertPose, type ScanGrid } from '../lib/registration/alignScans';
+import {
+  linkedScan,
+  placePoints,
+  sharedPoints,
+} from '../lib/registration/linkedSlice';
 import { ToothFocusView } from '../components/dental/ToothFocusView';
 import {
   alignInWorker,
@@ -132,7 +149,9 @@ import { axisPointToVoxel } from '../lib/segmentation/paintBrush';
 import { looksCalibrated, scanStats } from '../lib/segmentation/scanWindow';
 import { displaySample, displayVoxels } from '../lib/volume/native';
 import {
+  ScanFolderSourceKind,
   VolumeAxis,
+  type LoadedVolume,
   type PreparedVolumeFor3D,
   type SliceImage,
   type SliceWindowLevel,
@@ -223,6 +242,9 @@ function openingTooth(teeth: ToothInstance[]): ToothInstance | undefined {
   );
 }
 
+/** For teeth whose layer has no colour of its own. */
+const TOOTH_HUES = ['#7dd3fc', '#fca5a5', '#86efac', '#fcd34d', '#c4b5fd', '#f9a8d4', '#5eead4', '#fdba74'];
+
 const indexKey = (a: VolumeAxis) =>
   a === VolumeAxis.Axial ? 'z' : a === VolumeAxis.Coronal ? 'y' : 'x';
 
@@ -303,9 +325,19 @@ export default function ProgressiveViewerPage({
           )) as Uint16Array),
     [session, shownAdded, addedMasks],
   );
+  // Taken over from another scan of the same mouth (see compareWith).
+  const [toothNumbers, setToothNumbers] = useState<Record<string, number>>(
+    savedEdits?.toothNumbers ?? {},
+  );
+  const [mirroredScan, setMirroredScan] = useState(
+    savedEdits?.mirroredScan ?? false,
+  );
   const rawTeeth = useMemo<ToothInstance[]>(
     () => [
-      ...(caseState.toothInstances ?? []),
+      ...(caseState.toothInstances ?? []).map((tooth) => ({
+        ...tooth,
+        fdi: toothNumbers[tooth.id] ?? tooth.fdi,
+      })),
       ...shownAdded.map((tooth, k) => ({
         id: tooth.id,
         groupId: ADDED_GROUP,
@@ -318,7 +350,7 @@ export default function ProgressiveViewerPage({
         source: 'manual' as const,
       })),
     ],
-    [caseState.toothInstances, shownAdded],
+    [caseState.toothInstances, shownAdded, toothNumbers],
   );
   // Teeth the model cut in two (found below) can be shown as one tooth.
   const [splits, setSplits] = useState<
@@ -378,7 +410,7 @@ export default function ProgressiveViewerPage({
   const [toothColors, setToothColors] = useState<Record<string, string>>({});
   const [outlineOpacity, setOutlineOpacity] = useState(1);
   const leftSign: 1 | -1 =
-    (m.orientation.patientAxes?.left?.[0] ?? 1) < 0 ? -1 : 1;
+    (m.orientation.patientAxes?.left?.[0] ?? 1) < 0 !== mirroredScan ? -1 : 1;
   const superiorSign: 1 | -1 =
     (m.orientation.patientAxes?.superior?.[2] ?? 1) < 0 ? -1 : 1;
   const presets = useMemo(
@@ -472,6 +504,8 @@ export default function ProgressiveViewerPage({
         if (saved.swapSides) setSwapSides(true);
         if (saved.mergedPairs?.length) setMergedPairs(saved.mergedPairs);
       }
+      if (saved.toothNumbers) setToothNumbers(saved.toothNumbers);
+      if (saved.mirroredScan) setMirroredScan(true);
       if (saved.addedTeeth?.length) setAddedTeeth(saved.addedTeeth);
       if (saved.hiddenTeeth)
         setHiddenTeeth(new Set(saved.hiddenTeeth));
@@ -490,6 +524,8 @@ export default function ProgressiveViewerPage({
     const timer = window.setTimeout(() => {
       saveCaseEdits(editsKey, {
         swapSides,
+        mirroredScan,
+        toothNumbers,
         mergedPairs,
         addedTeeth,
         hiddenTeeth: [...hiddenTeeth],
@@ -506,6 +542,8 @@ export default function ProgressiveViewerPage({
     savedLibrary,
     editsKey,
     swapSides,
+    mirroredScan,
+    toothNumbers,
     mergedPairs,
     addedTeeth,
     hiddenTeeth,
@@ -820,6 +858,68 @@ export default function ProgressiveViewerPage({
   const outlinesLoading =
     teeth.length > 0 && !pending && analysisResult?.key !== analysisKey;
 
+  // Teeth on the 3D preview's grid, read the first time they are coloured.
+  const [wantTeeth3D, setWantTeeth3D] = useState(false);
+  const [teeth3D, setTeeth3D] = useState<{ key: string; ids: string[]; voxels: Uint8Array } | null>(null);
+  const teeth3DKey = wantTeeth3D
+    ? teeth.map((tooth) => `${tooth.id}:${tooth.review === 'rejected'}`).join()
+    : '';
+  useEffect(() => {
+    const grid = app.prepared3D?.dimensions;
+    if (!teeth3DKey || !grid) return;
+    let live = true;
+    const shown = teeth.filter((tooth) => tooth.review !== 'rejected').slice(0, 250);
+    const voxels = new Uint8Array(grid[0] * grid[1] * grid[2]);
+    const scale = grid.map((n, a) => dimensions[a] / n);
+    void (async () => {
+      for (const [index, tooth] of shown.entries()) {
+        const box = selectionBounds([tooth], dimensions, 1)!;
+        const labels = await labelRegion(tooth.groupId, box.start, box.shape);
+        if (!live) return;
+        const values = new Set(toothValues(tooth));
+        const [from, to] = [0, 1].map((end) =>
+          box.start.map((v, a) =>
+            Math.min(grid[a] - 1, Math.max(0, Math.floor((v + end * box.shape[a]) / scale[a]))),
+          ),
+        );
+        for (let z = from[2]; z <= to[2]; z += 1)
+          for (let y = from[1]; y <= to[1]; y += 1)
+            for (let x = from[0]; x <= to[0]; x += 1) {
+              const at = [x, y, z].map(
+                (v, a) => Math.floor((v + 0.5) * scale[a]) - box.start[a],
+              );
+              if (at.some((v, a) => v < 0 || v >= box.shape[a])) continue;
+              const value = labels[(at[2] * box.shape[1] + at[1]) * box.shape[0] + at[0]];
+              if (values.has(value))
+                voxels[(z * grid[1] + y) * grid[0] + x] = index + 1;
+            }
+      }
+      setTeeth3D({ key: teeth3DKey, ids: shown.map((tooth) => tooth.id), voxels });
+    })().catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+    // `teeth` is represented by its key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teeth3DKey, app.prepared3D, dimensions, labelRegion]);
+  const toothLabels3D = useMemo(
+    () =>
+      teeth3D && teeth3D.key === teeth3DKey
+        ? {
+            voxels: teeth3D.voxels,
+            colors: teeth3D.ids.map((id, i) => {
+              const tooth = teeth.find((item) => item.id === id);
+              const own = caseState.segmentGroups
+                .find((group) => group.id === tooth?.groupId)
+                ?.segments.find((segment) => segment.value === tooth?.value)?.color;
+              const color = toothColors[id] ?? own ?? '';
+              return /^#[0-9a-f]{6}$/i.test(color) ? color : TOOTH_HUES[i % TOOTH_HUES.length];
+            }),
+          }
+        : null,
+    [teeth3D, teeth3DKey, teeth, toothColors, caseState.segmentGroups],
+  );
+
   // Full-resolution 3D crop of the selected teeth ---------------------------
   const isoKey =
     showMode === 'selected' && selectedTeeth.length && app.prepared3D
@@ -870,6 +970,7 @@ export default function ProgressiveViewerPage({
             teeth: selectedTeeth,
             scalarRange: app.prepared3D!.scalarRange,
             threshold: app.prepared3D!.threshold,
+            tissue: app.prepared3D!.tissue,
             context: bone,
             maxEdge: compact ? 256 : 512,
           }),
@@ -891,6 +992,7 @@ export default function ProgressiveViewerPage({
 
   // Interaction ---------------------------------------------------------------
   const labels = useAxisViewportLabels();
+  const volume3DLabels = useVolumeViewport3DLabels();
   const measureMode = pending ? 'off' : measureModeForTool(tool);
   const [measurements, setMeasurements] = useState<
     Array<{
@@ -917,7 +1019,7 @@ export default function ProgressiveViewerPage({
         showSurroundingBone: bone,
         caseView: { cursor: [cursor.x, cursor.y, cursor.z], axis, windowLevel: wl, zoom, invert },
         measurements: [...caseState.measurements, ...measurements.map(m => m.record)],
-      }, { swapSides, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity });
+      }, { swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity });
       if (host?.canSave) {
         await sendVersionToHost(result);
         setVersionMessage(t('embed.saved', { host: hostName }));
@@ -1059,7 +1161,7 @@ export default function ProgressiveViewerPage({
           bone,
           invert,
           edits: {
-            swapSides, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth],
+            swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth],
             toothColors, outlineOpacity,
           },
         },
@@ -1618,20 +1720,96 @@ export default function ProgressiveViewerPage({
   const [compareBusy, setCompareBusy] = useState(false);
   const [compareStatus, setCompareStatus] = useState('');
   const compareInput = useRef<HTMLInputElement>(null);
+  const [linked, setLinked] = useState<LinkedScans | null>(null);
+  const [linkedOpen, setLinkedOpen] = useState(false);
+  /** What the other scan can settle about this one. */
+  const [offer, setOffer] = useState<{
+    mirrored: 'this' | 'other' | 'unknown' | null;
+    numbers: Record<string, number>;
+  } | null>(null);
+  const closeComparison = () => {
+    setComparison(null);
+    setLinked(null);
+    setOffer(null);
+    setCompareStatus('');
+  };
   const compareWith = async (file: File) => {
     setCompareBusy(true);
-    setComparison(null);
+    closeComparison();
     setCompareStatus(t('dental.teethPanel.compareOpening'));
-    const other = new ChunkedSession({ blob: file });
+    let other: LoadedVolume | null = null;
     try {
-      await other.initialize(32 * 1024 * 1024);
-      const otherTeeth = (other.caseMetadata?.state.toothInstances ?? []).filter(
-        (tooth) => tooth.review !== 'rejected',
+      other = (
+        await loadVolumeFromFolder({
+          kind: ScanFolderSourceKind.FileList,
+          label: file.name,
+          entries: [{ name: file.name, relativePath: file.name, file }],
+        })
+      ).volume;
+      const own = app.volume!;
+      const fixed: ScanGrid = {
+        voxels: own.voxels,
+        dimensions: own.meta.dimensions,
+        spacing: own.meta.spacing,
+        origin: own.meta.spacing.map((v, a) => (v - spacing[a]) / 2) as Vec3,
+      };
+      const otherSession = other.chunked;
+      const fullSpacing =
+        otherSession?.manifest.volume.spacing ?? other.meta.spacing;
+      const reduced =
+        otherSession || Math.max(...other.meta.dimensions) <= 300
+          ? { ...other.meta, voxels: other.voxels }
+          : {
+              ...downsampleVolumeHalf(other.voxels, other.meta.dimensions),
+              spacing: other.meta.spacing.map((v) => v * 2) as Vec3,
+            };
+      const moving: ScanGrid = {
+        voxels: reduced.voxels,
+        dimensions: reduced.dimensions,
+        spacing: reduced.spacing,
+        origin: reduced.spacing.map((v, a) => (v - fullSpacing[a]) / 2) as Vec3,
+      };
+      const alignment = await alignScansInWorker(fixed, moving, (part) =>
+        setCompareStatus(
+          t('dental.linked.aligning', { percent: Math.round(part * 100) }),
+        ),
       );
-      if (!otherTeeth.length)
-        throw new Error(t('dental.teethPanel.compareNoTeeth'));
-      const otherDims = other.manifest.volume.dimensions,
-        otherSpacing = other.manifest.volume.spacing;
+      if (alignment.quality === 'failed')
+        throw new Error(t('dental.linked.failed'));
+      setLinked({ fixed, moving, alignment, name: file.name });
+      const knows = Boolean(m.orientation.patientAxes);
+      const otherAxes = other.meta.patientAxes;
+      const flipped = !alignment.mirrored
+        ? null
+        : !knows && otherAxes
+          ? ('this' as const)
+          : knows && !otherAxes
+            ? ('other' as const)
+            : ('unknown' as const);
+      setOffer({ mirrored: flipped, numbers: {} });
+
+      const edits = otherSession?.caseMetadata?.edits;
+      const otherTeeth = (
+        otherSession?.caseMetadata?.state.toothInstances ?? []
+      ).filter((tooth) => tooth.review !== 'rejected');
+      const ownTeeth = teeth.filter((tooth) => tooth.review !== 'rejected');
+      if (!otherSession || !otherTeeth.length || !ownTeeth.length) {
+        setCompareStatus(t('dental.linked.done', { name: file.name }));
+        return;
+      }
+      // Numbers as the other scan would show them, sides put right.
+      const swapped =
+        edits?.swapSides ??
+        (otherAxes
+          ? numberingLooksMirrored(otherTeeth, otherAxes.left[0] < 0 ? -1 : 1)
+          : false);
+      const otherNumber = (tooth: ToothInstance) => {
+        const fdi = edits?.toothNumbers?.[tooth.id] ?? tooth.fdi;
+        return swapped ? mirrorFdi(fdi) : fdi;
+      };
+      const here = linkedScan(fixed);
+      const there = linkedScan(moving);
+      const back = invertPose(alignment.matrix);
       const clouds = async (
         list: ToothInstance[],
         dims: Vec3,
@@ -1639,6 +1817,7 @@ export default function ProgressiveViewerPage({
         read: (groupId: string, start: Vec3, shape: Vec3) => Promise<Uint16Array>,
         fdiOf: (tooth: ToothInstance) => number | null,
         label: string,
+        place: (points: Float32Array) => Float32Array,
       ) => {
         const out: ToothCloud[] = [];
         for (const [index, tooth] of list.entries()) {
@@ -1650,48 +1829,82 @@ export default function ProgressiveViewerPage({
             }),
           );
           const box = selectionBounds([tooth], dims, 2)!;
-          const points = await compute('toothPoints', {
+          const all = await compute('toothPoints', {
             labels: await read(tooth.groupId, box.start, box.shape),
             shape: box.shape,
             start: box.start,
             spacing: grid,
             values: toothValues(tooth),
           });
-          if (points.length >= 30)
+          // A tooth mostly outside the other scan cannot be compared.
+          const points = place(all);
+          if (points.length >= 300 && points.length >= all.length * 0.3)
             out.push({ id: tooth.id, fdi: fdiOf(tooth), points });
         }
         return out;
       };
       const before = await clouds(
-        teeth.filter((tooth) => tooth.review !== 'rejected'),
+        ownTeeth,
         dimensions,
         spacing,
         (groupId, start, shape) => labelRegion(groupId, start, shape),
         shownFdi,
         t('dental.teethPanel.thisScan'),
+        (points) => sharedPoints(points, here, there, back),
       );
       const after = await clouds(
         otherTeeth,
-        otherDims,
-        otherSpacing,
+        otherSession.manifest.volume.dimensions,
+        fullSpacing,
         async (groupId, start, shape) =>
-          (await other.analysisRegion(groupId, start, shape)) as Uint16Array,
-        (tooth) => tooth.fdi,
+          (await otherSession.analysisRegion(groupId, start, shape)) as Uint16Array,
+        otherNumber,
         t('dental.teethPanel.otherScan'),
+        (points) =>
+          placePoints(
+            sharedPoints(points, there, here, alignment.matrix),
+            alignment.matrix,
+          ),
       );
       setCompareStatus(t('dental.teethPanel.compareAligning'));
       const result = await compareInWorker(before, after, {
-        voxelSizeMm: Math.max(...spacing, ...otherSpacing),
+        aligned: true,
+        voxelSizeMm: Math.max(...spacing, ...fullSpacing),
         superiorSign,
       });
       setComparison(result);
+      const unnumbered = new Set(
+        ownTeeth.filter((tooth) => !tooth.fdi).map((tooth) => tooth.id),
+      );
+      setOffer({
+        mirrored: flipped,
+        numbers: Object.fromEntries(
+          result.teeth
+            .filter((tooth) => tooth.afterFdi && unnumbered.has(tooth.beforeId))
+            .map((tooth) => [tooth.beforeId, tooth.afterFdi!]),
+        ),
+      });
       setCompareStatus(t('dental.teethPanel.compared', { name: file.name }));
     } catch (e) {
       setCompareStatus(e instanceof Error ? e.message : String(e));
     } finally {
-      other.dispose();
+      other?.chunked?.dispose();
       setCompareBusy(false);
     }
+  };
+  const takeNumbers = () => {
+    if (!offer) return;
+    setToothNumbers((current) => ({
+      ...current,
+      ...Object.fromEntries(
+        Object.entries(offer.numbers).map(([id, fdi]) => [
+          id,
+          (swapSides ? mirrorFdi(fdi) : fdi) ?? fdi,
+        ]),
+      ),
+    }));
+    if (offer.mirrored === 'this') setMirroredScan(true);
+    setOffer({ ...offer, numbers: {} });
   };
   const compareSection = () =>
     section(
@@ -1714,23 +1927,22 @@ export default function ProgressiveViewerPage({
           busy={compareBusy}
           status={compareStatus}
           onOpenAfterScan={() => compareInput.current?.click()}
-          onGoToTooth={(fdi) => {
-            const tooth = teeth.find((item) => shownFdi(item) === fdi);
-            if (tooth) selectTooth(tooth.id, false);
-          }}
-          onClose={
-            comparison
-              ? () => {
-                  setComparison(null);
-                  setCompareStatus('');
-                }
-              : undefined
+          onGoToTooth={(id) => selectTooth(id, false)}
+          onClose={linked && !compareBusy ? closeComparison : undefined}
+          onShowBoth={linked ? () => setLinkedOpen(true) : undefined}
+          mirrored={
+            mirroredScan && offer?.mirrored === 'this'
+              ? null
+              : (offer?.mirrored ?? null)
           }
+          onFixSides={() => setMirroredScan(true)}
+          numbers={Object.keys(offer?.numbers ?? {}).length}
+          onTakeNumbers={takeNumbers}
         />
       </>,
       {
         id: 'compare',
-        summary: comparison ? t('dental.teethPanel.summaryCompared') : undefined,
+        summary: linked ? t('dental.teethPanel.summaryCompared') : undefined,
       },
     );
 
@@ -1962,6 +2174,11 @@ export default function ProgressiveViewerPage({
         <VolumeViewport3D
           className="min-h-0 flex-1"
           volume={iso3D ?? app.prepared3D}
+          teeth={iso3D ? null : toothLabels3D}
+          onWantTeeth={
+            teeth.length && !iso3D ? () => setWantTeeth3D(true) : undefined
+          }
+          labels={volume3DLabels}
           flushTop
         />
       </ErrorBoundary>
@@ -2082,6 +2299,18 @@ export default function ProgressiveViewerPage({
             variant="secondary"
             size="xs"
             onClick={() => setSwapSides(false)}
+          >
+            {t('dental.teethPanel.undo')}
+          </Button>
+        </p>
+      ) : null}
+      {mirroredScan ? (
+        <p className="text-xs text-amber-100">
+          {t('dental.linked.sidesFixed')}{' '}
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => setMirroredScan(false)}
           >
             {t('dental.teethPanel.undo')}
           </Button>
@@ -2530,6 +2759,7 @@ export default function ProgressiveViewerPage({
           {t('dental.teethPanel.noTeeth')}
         </p>,
       )}
+      {compareSection()}
       {addToothSection()}
     </>
   );
@@ -2729,6 +2959,26 @@ export default function ProgressiveViewerPage({
     </ErrorBoundary>
   ) : null;
 
+  const linkedModal =
+    linkedOpen && linked ? (
+      <ErrorBoundary area="linked scans" inline>
+        <LinkedScansView
+          scans={linked}
+          superiorSign={superiorSign}
+          start={[cursor.x, cursor.y, cursor.z]}
+          dims={dimensions}
+          spacing={spacing}
+          compact={compact}
+          onClose={() => setLinkedOpen(false)}
+          onJump={(voxel) => {
+            setCursor({ x: voxel[0], y: voxel[1], z: voxel[2] });
+            setMobile3D(false);
+            setSheet(null);
+            setLinkedOpen(false);
+          }}
+        />
+      </ErrorBoundary>
+    ) : null;
   const wideTeeth = () =>
     teeth.map((tooth) => ({
       ...tooth,
@@ -2846,6 +3096,7 @@ export default function ProgressiveViewerPage({
         />
         {focusModal}
         {wideModal}
+        {linkedModal}
       </main>
     );
 
@@ -3044,6 +3295,7 @@ export default function ProgressiveViewerPage({
       ) : null}
       {focusModal}
       {wideModal}
+        {linkedModal}
     </main>
   );
 }

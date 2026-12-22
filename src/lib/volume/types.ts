@@ -1,9 +1,5 @@
 import type {
-  Data3DTexture,
   Group,
-  IUniform,
-  Texture,
-  Vector2,
   Vector3,
 } from 'three';
 import type { CropBounds } from '../../domain/types';
@@ -11,25 +7,29 @@ import type { CropBounds } from '../../domain/types';
 export type ThreeModule = typeof import('three');
 export type TrackballControlsModule =
   typeof import('three/addons/controls/TrackballControls.js');
-export type VolumeShaderModule =
-  typeof import('three/addons/shaders/VolumeShader.js');
+/**
+ * lit = see-through, lit volume; iso = lit surface at one grey; mip = densest
+ * voxel along each ray; xray = average along each ray.
+ */
+export type VolumeRenderStyle = 'lit' | 'iso' | 'mip' | 'xray';
 
-export type VolumeShaderUniforms = Record<string, IUniform> & {
-  u_size: IUniform<Vector3>;
-  u_renderstyle: IUniform<number>;
-  u_renderthreshold: IUniform<number>;
-  u_clim: IUniform<Vector2>;
-  u_data: IUniform<Data3DTexture>;
-  u_cmdata: IUniform<Texture>;
-};
+/** What a lit volume shows: bone and teeth, glassy bone, or skin over bone. */
+export type VolumeLook = 'natural' | 'glass' | 'skin';
 
-export type VolumeRenderStyle = 'mip' | 'iso';
+/** Teeth on the preview's grid: 0 = none, n = `colors[n - 1]` (#rrggbb). */
+export interface ToothLabels {
+  voxels: Uint8Array;
+  colors: string[];
+}
 
 export type VolumeColormap = 'grayscale' | 'bone' | 'hot' | 'viridis';
 
 export interface VolumeRenderOptions {
   renderStyle: VolumeRenderStyle;
-  /** Iso/MIP density threshold, 0..1. */
+  look: VolumeLook;
+  /** Teeth in their own colours, when they are known. */
+  colorTeeth: boolean;
+  /** Density cut-off, 0..1; 0.5 is the scan's own estimate. */
   threshold: number;
   /** Colormap opacity multiplier, 0..1. */
   opacity: number;
@@ -74,6 +74,7 @@ export interface ThreePreviewInstance {
   setGridVisible: (visible: boolean) => void;
   setSurfaceMeshes: (surfaces: SurfaceMeshPreview[]) => void;
   setObjMeshes: (meshes: ObjMeshPreview[]) => void;
+  setTeeth: (teeth: ToothLabels | null) => void;
   setCropBounds: (bounds: CropBounds | null | undefined) => void;
   setRenderOptions: (options: Partial<VolumeRenderOptions>) => void;
   setView: (preset: VolumeViewPreset) => void;

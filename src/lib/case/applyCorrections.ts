@@ -33,7 +33,10 @@ export function applyStreamedCorrections(options: {
     }
     return labels[groupId];
   };
-  let instances = options.instances.map((tooth) => ({ ...tooth }));
+  let instances = options.instances.map((tooth) => ({
+    ...tooth,
+    fdi: edits.toothNumbers?.[tooth.id] ?? tooth.fdi,
+  }));
 
   // Merges: the part with the lower FDI number keeps its identity.
   for (const [aId, bId] of edits.mergedPairs ?? []) {

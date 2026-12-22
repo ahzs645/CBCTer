@@ -7,9 +7,7 @@ import type {
   SurfaceMeshPreview,
   ObjMeshPreview,
   ThreePreviewOptions,
-  VolumeColormap,
-  VolumeShaderModule,
-  VolumeShaderUniforms,
+  VolumeRenderOptions,
   VolumeViewPreset,
 } from '../types';
 import {
@@ -19,19 +17,31 @@ import {
 } from './camera';
 import { buildCursorPlanes } from './cursor-planes';
 import {
-  applyColormap,
+  applyCurve,
   buildColormap,
   buildMaterial,
-  buildTexture,
   buildVolumeMesh,
+  curveFloor,
+  levelFractions,
 } from './volume-object';
+import { MODE } from './volume-shader';
+
+/** Ray step (voxels) at rest, and while the view is being turned. */
+const FINE_STEP = 0.7;
+const FAST_STEP = 1.8;
+const PIXEL_BUDGET = 1.6e6;
+/** Slower than this while turning (ms per frame) and the picture coarsens. */
+const SLOW_FRAME = 42;
+const COARSEST = 0.3;
 
 export type {
   SurfaceMeshPreview,
   ObjMeshPreview,
   ThreePreviewInstance,
   ThreePreviewOptions,
+  ToothLabels,
   VolumeColormap,
+  VolumeLook,
   VolumeRenderOptions,
   VolumeRenderStyle,
   VolumeViewPreset,
@@ -42,16 +52,14 @@ export async function createThreePreview(
   volume: PreparedVolumeFor3D,
   options: ThreePreviewOptions = {},
 ): Promise<ThreePreviewInstance> {
-  const [three, trackballControls, volumeShader] = await Promise.all([
+  const [three, trackballControls] = await Promise.all([
     import('three'),
     import('three/addons/controls/TrackballControls.js'),
-    import('three/addons/shaders/VolumeShader.js'),
   ]);
 
   return buildPreview(
     three,
     trackballControls,
-    volumeShader,
     host,
     volume,
     options,
@@ -61,7 +69,6 @@ export async function createThreePreview(
 function buildPreview(
   three: ThreeModule,
   trackballControls: TrackballControlsModule,
-  volumeShader: VolumeShaderModule,
   host: HTMLDivElement,
   volume: PreparedVolumeFor3D,
   options: ThreePreviewOptions,
@@ -80,7 +87,16 @@ function buildPreview(
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+  // Every pixel marches a ray, so large panes are held to a pixel budget.
+  const sharpRatio = () =>
+    Math.min(
+      window.devicePixelRatio || 1,
+      2,
+      Math.sqrt(
+        PIXEL_BUDGET / Math.max(1, host.clientWidth * host.clientHeight),
+      ),
+    );
+  renderer.setPixelRatio(sharpRatio());
   renderer.setSize(
     Math.max(1, host.clientWidth),
     Math.max(1, host.clientHeight),
@@ -137,31 +153,30 @@ function buildPreview(
   controls.minDistance = 1.2;
   controls.maxDistance = 10;
 
-  const texture = buildTexture(three, volume);
+  const axisScale = resolveAxisScale(volume.spacing);
   const colormap = buildColormap(three);
-  const material = buildMaterial(
-    three,
-    volumeShader,
-    volume,
-    texture,
-    colormap,
-  );
+  const object = buildMaterial(three, volume, colormap, axisScale);
+  const { material, uniforms } = object;
   const mesh = buildVolumeMesh(three, volume, material);
   scene.add(mesh);
 
-  const axisScale = resolveAxisScale(volume.spacing);
   mesh.scale.set(axisScale[0], axisScale[1], axisScale[2]);
 
+  let cropPlanes: import('three').Plane[] = [];
   const applyCropBounds = (bounds: CropBounds | null | undefined) => {
+    // The volume cuts its rays at the box; meshes are clipped by planes.
+    uniforms.uMin.value.fromArray(bounds?.enabled ? bounds.min : [0, 0, 0]);
+    uniforms.uMax.value.fromArray(
+      bounds?.enabled ? bounds.max : volume.dimensions.map((n) => n - 1),
+    );
     if (!bounds?.enabled) {
-      material.clippingPlanes = [];
+      cropPlanes = [];
       for (const child of surfaceRoot.children) {
         const surfaceMaterial = (child as { material?: unknown }).material;
         if (surfaceMaterial && !Array.isArray(surfaceMaterial)) {
           (surfaceMaterial as { clippingPlanes?: unknown[] }).clippingPlanes = [];
         }
       }
-      material.needsUpdate = true;
       return;
     }
     const min = [
@@ -182,8 +197,7 @@ function buildPreview(
       new three.Plane(new three.Vector3(0, 0, 1), -min[2]),
       new three.Plane(new three.Vector3(0, 0, -1), max[2]),
     ];
-    material.clippingPlanes = planes;
-    material.needsUpdate = true;
+    cropPlanes = planes;
     for (const child of surfaceRoot.children) {
       const surfaceMaterial = (child as { material?: unknown }).material;
       if (surfaceMaterial && !Array.isArray(surfaceMaterial)) {
@@ -238,9 +252,44 @@ function buildPreview(
   grid.visible = false;
   scene.add(grid);
 
-  // Track colormap style + opacity so either can be changed independently.
-  let colormapStyle: VolumeColormap = 'grayscale';
-  let colormapOpacity = 1;
+  const levels = levelFractions(volume);
+  let render: VolumeRenderOptions = {
+    renderStyle: 'lit',
+    look: 'natural',
+    colorTeeth: false,
+    threshold: 0.5,
+    opacity: 1,
+    climLow: 0,
+    climHigh: 1,
+    colormap: 'grayscale',
+  };
+  let hasTeeth = false;
+  const applyRender = () => {
+    const shift = (render.threshold - 0.5) * 0.6;
+    uniforms.uMode.value = MODE[render.renderStyle];
+    uniforms.uOpacity.value = Math.min(1, Math.max(0, render.opacity));
+    // Projections have no surface to cut at; the cut-off darkens them instead.
+    uniforms.uWindow.value.set(
+      Math.min(render.climLow, render.climHigh) + shift,
+      Math.max(render.climLow, render.climHigh),
+    );
+    uniforms.uIso.value = Math.min(0.98, Math.max(0.02, levels.hard + shift));
+    uniforms.uTint.value =
+      render.colorTeeth && hasTeeth && render.renderStyle === 'lit' ? 1 : 0;
+    applyCurve(
+      colormap,
+      render.renderStyle,
+      render.look,
+      render.colormap,
+      levels,
+      shift,
+    );
+    // Outlined teeth show even where their greys alone would not.
+    uniforms.uFloor.value = uniforms.uTint.value
+      ? Math.min(curveFloor(colormap), levels.soft)
+      : curveFloor(colormap);
+  };
+  applyRender();
 
   camera.near = Math.max(0.1, maxWorldEdge / 2048);
 
@@ -291,6 +340,14 @@ function buildPreview(
   let frame = 0;
   let interactionActive = false;
   let settleFrames = 0;
+  // Share of the full resolution used while turning; found by timing frames.
+  let motionScale = 1;
+  let lastMoving = 0;
+  let slowFrames = 0;
+  const setRatio = (ratio: number) => {
+    if (Math.abs(renderer.getPixelRatio() - ratio) > 0.01)
+      renderer.setPixelRatio(ratio);
+  };
   let fpsFrames = 0;
   let fpsStartedAt = performance.now();
   const requestRender = () => {
@@ -299,9 +356,20 @@ function buildPreview(
     frame = window.requestAnimationFrame(() => {
       frame = 0;
       controls.update();
+      const moving = interactionActive || settleFrames > 0;
+      uniforms.uStep.value = moving ? FAST_STEP : FINE_STEP;
+      const now = performance.now();
+      if (moving && lastMoving) {
+        slowFrames = now - lastMoving > SLOW_FRAME ? slowFrames + 1 : 0;
+        if (slowFrames >= 3 && motionScale > COARSEST) {
+          motionScale = Math.max(COARSEST, motionScale * 0.7);
+          slowFrames = 0;
+        }
+      }
+      lastMoving = moving ? now : 0;
+      setRatio(sharpRatio() * (moving ? motionScale : 1));
       renderer.render(scene, camera);
       fpsFrames += 1;
-      const now = performance.now();
       if (now - fpsStartedAt >= 500) {
         options.onFpsChange?.(
           interactionActive || settleFrames > 0
@@ -312,6 +380,7 @@ function buildPreview(
         fpsStartedAt = now;
       }
       if (interactionActive || settleFrames > 0) {
+        // The frame after the last settling one is drawn in full detail.
         settleFrames = interactionActive ? 6 : settleFrames - 1;
         requestRender();
       }
@@ -426,10 +495,7 @@ function buildPreview(
               metalness: 0.02,
               side: three.DoubleSide,
             });
-            material.clippingPlanes =
-              Array.isArray((mesh.material as { clippingPlanes?: unknown }).clippingPlanes)
-                ? (mesh.material as { clippingPlanes: typeof material.clippingPlanes }).clippingPlanes
-                : [];
+            material.clippingPlanes = cropPlanes;
             const surfaceMesh = new three.Mesh(geometry, material);
             surfaceMesh.name = `surface-${surface.id}`;
             surfaceRoot.add(surfaceMesh);
@@ -508,33 +574,19 @@ function buildPreview(
           // Imported OBJ overlays are optional and should not break the volume.
         });
     },
+    setTeeth(teeth) {
+      object.setTeeth(teeth);
+      hasTeeth = Boolean(teeth);
+      applyRender();
+      requestRender();
+    },
     setCropBounds(bounds) {
       applyCropBounds(bounds);
       requestRender();
     },
     setRenderOptions(options) {
-      const uniforms = material.uniforms as VolumeShaderUniforms;
-      if (options.renderStyle !== undefined) {
-        uniforms.u_renderstyle.value = options.renderStyle === 'iso' ? 1 : 0;
-      }
-      if (options.threshold !== undefined) {
-        uniforms.u_renderthreshold.value = Math.min(
-          0.98,
-          Math.max(0.02, options.threshold),
-        );
-      }
-      if (options.climLow !== undefined || options.climHigh !== undefined) {
-        const low = options.climLow ?? uniforms.u_clim.value.x;
-        const high = options.climHigh ?? uniforms.u_clim.value.y;
-        uniforms.u_clim.value.set(Math.min(low, high), Math.max(low, high));
-      }
-      if (options.colormap !== undefined || options.opacity !== undefined) {
-        if (options.colormap !== undefined) colormapStyle = options.colormap;
-        if (options.opacity !== undefined) colormapOpacity = options.opacity;
-        applyColormap(colormap, colormapStyle, colormapOpacity);
-        material.transparent = colormapOpacity < 1;
-        material.needsUpdate = true;
-      }
+      render = { ...render, ...options };
+      applyRender();
       requestRender();
     },
     setView(preset: VolumeViewPreset) {
@@ -568,6 +620,8 @@ function buildPreview(
     },
     snapshot() {
       try {
+        uniforms.uStep.value = FINE_STEP;
+        setRatio(sharpRatio());
         renderer.render(scene, camera);
         return renderer.domElement.toDataURL('image/png');
       } catch {
@@ -587,7 +641,7 @@ function buildPreview(
         handleContextRestored,
       );
       mesh.geometry.dispose();
-      material.dispose();
+      object.dispose();
       cursorPlanes.dispose();
       for (const dispose of surfaceDisposers) dispose();
       for (const dispose of objDisposers) dispose();
@@ -600,7 +654,6 @@ function buildPreview(
       } else {
         gridMaterial.dispose();
       }
-      texture.dispose();
       colormap.dispose();
       renderer.dispose();
       host.replaceChildren();

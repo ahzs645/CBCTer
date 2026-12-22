@@ -185,6 +185,8 @@ export interface ViewerSlices {
 }
 
 export interface PreparedVolumeFor3D {
+  /** Where tissues begin in this scan's greys. */
+  tissue?: import('./lib/volume/tissueLevels').TissueLevels;
   dimensions: Vec3;
   sourceDimensions: Vec3;
   origin: Vec3;
