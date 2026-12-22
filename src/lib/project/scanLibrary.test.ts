@@ -17,6 +17,7 @@ import {
   openVersionWorkspace,
   initialStreamState,
 } from './scanLibrary';
+import { buildVersion2 } from '../import/chunked/fixture';
 import { packScan } from './libraryScan';
 import { loadCaseEdits, saveCaseEdits } from '../case/caseEdits';
 
@@ -58,6 +59,40 @@ it('keeps one scan, immutable predictions, and independent review and voxel edit
   expect(latest.masks).toEqual(workspace.masks);
   expect(latest.predictions).toEqual(workspace.predictions);
   expect((await latestForVolume(volume))!.id).toBe(edit.version.id);
+});
+
+it('stores an older scan in the smaller format after the next save', async () => {
+  const { volume: flat, workspace } = await caseFixture();
+  const volume = structuredClone(flat); // A fingerprint is kept per volume.
+  // Scanner noise: the format is made for scans, not for flat test shapes.
+  const { voxels } = volume.native!;
+  for (let i = 0, seed = 1; i < voxels.length; i++) {
+    seed = (seed * 48271) % 2147483647;
+    voxels[i] += seed % 200;
+  }
+  workspace.binding = await bindVolume(volume);
+  const first = await saveEditorVersion(volume, workspace);
+  const key = first.version.scanKey;
+  const blob = await buildVersion2(volume);
+  const old = await openChunkedReader({ blob });
+  await db.savedScans.put({ key, blob, manifest: old.manifest });
+
+  workspace.state.toothInstances![0].review = 'accepted';
+  await saveEditorVersion(volume, workspace);
+  await vi.waitFor(async () =>
+    expect((await db.savedScans.get(key))!.manifest.version).toBe(3),
+  );
+  const stored = (await db.savedScans.get(key))!;
+  expect(stored.blob.size).toBeLessThan(blob.size);
+  const reader = await openChunkedReader({ blob: stored.blob });
+  expect(await reader.materialize()).toEqual(volume.native!.voxels);
+  const versions = await db.caseVersions.toArray();
+  expect(versions.map((v) => v.scanBytes)).toEqual([
+    stored.blob.size,
+    stored.blob.size,
+  ]);
+  const reopened = await openVersionWorkspace(first.version.id, volume);
+  expect(reopened.state.toothInstances![0].review).toBe('unreviewed');
 });
 
 it('separates equal names with different voxels or calibration and deletes only the requested scan', async () => {

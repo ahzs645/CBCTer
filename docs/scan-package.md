@@ -13,7 +13,8 @@ The export dialog offers **Compact** (version 3, the default) and **Classic**
 words when the importer has them and load a preview before native regions.
 Version 1 stores the processed Int16 display volume. Version 2, the earlier
 streamable layout, is no longer written but still opens; saving such a scan
-to the library stores it as version 3 with the same voxels.
+to the library stores it as version 3 with the same voxels, and a scan already
+in the library is converted in the background after its next save.
 
 | Example (processed export) | Classic | Version 2 | **Version 3** |
 | --- | ---: | ---: | ---: |

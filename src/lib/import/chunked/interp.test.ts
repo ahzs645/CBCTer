@@ -30,6 +30,13 @@ function everySecond(words: Int16Array | Uint16Array, [w, h, d]: Vec3) {
 const tissue = (x: number, y: number, z: number, r: number) =>
   900 * Math.sin(x / 9) + 500 * Math.cos((y + z) / 11) + 90 * (r - 0.5);
 
+/** `toEqual` walks a quarter of a million voxels one by one. */
+function expectSame(a: Int16Array | Uint16Array, b: Int16Array | Uint16Array) {
+  expect(a.constructor).toBe(b.constructor);
+  expect(a.length).toBe(b.length);
+  expect(a.findIndex((value, i) => value !== b[i])).toBe(-1);
+}
+
 describe('interp-2x blocks', () => {
   it.each<
     [
@@ -68,17 +75,19 @@ describe('interp-2x blocks', () => {
         paddingValue === null || words === signed ? paddingValue : 32768;
       const detail = { shape, levels: 1, known: true, paddingValue: pad };
       const base = { shape, levels: 2, known: false, paddingValue: pad };
-      expect(
+      expectSame(
         await decodeInterp(
           await encodeInterp(words, detail),
           detail,
           dtype,
           everySecond(words, shape),
         ),
-      ).toEqual(words);
-      expect(
+        words,
+      );
+      expectSame(
         await decodeInterp(await encodeInterp(words, base), base, dtype),
-      ).toEqual(words);
+        words,
+      );
     }
   });
   it('gives the same bytes with and without WebAssembly', async () => {
@@ -89,7 +98,7 @@ describe('interp-2x blocks', () => {
     useInterpWasm(false);
     try {
       expect(await encodeInterp(words, options)).toEqual(fast);
-      expect(await decodeInterp(fast, options, 'int16')).toEqual(words);
+      expectSame(await decodeInterp(fast, options, 'int16'), words);
     } finally {
       useInterpWasm(true);
     }

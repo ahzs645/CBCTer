@@ -163,6 +163,41 @@ async function commit(
   return writeVersion(scan, study, edits, root, blocks);
 }
 
+const compacting = new Set<string>();
+
+/**
+ * Replace a scan stored before package version 3 with the same scan in the
+ * smaller format. The new copy is checked against the scan's hash before the
+ * old one goes, and saved versions keep pointing to the same scan.
+ */
+export async function compactStoredScan(key: string): Promise<boolean> {
+  if (compacting.has(key)) return false;
+  compacting.add(key);
+  try {
+    const stored = await db.savedScans.get(key);
+    if (stored?.manifest.version !== 2) return false;
+    const scan = await buildScanInWorker({ source: { blob: stored.blob } });
+if (scan.key !== key || scan.blob.size >= stored.blob.size) return false;
+    return await db.transaction(
+      'rw',
+      db.savedScans,
+      db.caseVersions,
+      async () => {
+        // It may have been deleted in the meantime.
+        if (!(await db.savedScans.get(key))) return false;
+        await db.savedScans.put(scan);
+        await db.caseVersions
+          .where('scanKey')
+          .equals(key)
+          .modify({ scanBytes: scan.blob.size });
+        return true;
+      },
+    );
+  } finally {
+    compacting.delete(key);
+  }
+}
+
 async function writeVersion(
   scan: LibraryScan,
   study: Uint8Array,
@@ -185,7 +220,7 @@ async function writeVersion(
   const digest = await sha256(index);
   const resultBytes = [...blocks.values()].reduce((n, v) => n + v.length, 0);
   const key = scan.key;
-  return db.transaction(
+  const saved = await db.transaction(
     'rw',
     db.savedScans,
     db.caseVersions,
@@ -252,6 +287,10 @@ async function writeVersion(
       };
     },
   );
+  void compactStoredScan(key).catch(() => {
+    // The save itself is done; the larger copy stays and still opens.
+  });
+  return saved;
 }
 
 export async function saveEditorVersion(
