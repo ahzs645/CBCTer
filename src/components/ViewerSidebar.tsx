@@ -242,7 +242,7 @@ export function ViewerSidebar({
       {running.map((job) => (
         <div
           key={job.label}
-          className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-200"
+          className="space-y-1.5 border-b border-slate-800 px-3 py-1.5 text-xs text-slate-200"
         >
           <div className="flex items-center justify-between gap-2">
             <span role="status">{job.label}</span>
@@ -276,7 +276,7 @@ export function ViewerSidebar({
         />
       ) : null}
       {seriesChoices.length > 1 ? (
-        <label className="block border-b border-slate-800 px-3 py-2 text-xs text-slate-300">
+        <label className="block border-b border-slate-800 px-3 py-1.5 text-xs text-slate-300">
           {t('viewerSidebar.series')}
           <Select
             block
@@ -457,7 +457,7 @@ export function ViewerSidebar({
         </Button>
         <LanguageSelect floating={false} />
       </PanelSection>
-      <p className="px-3 py-2 text-[11px] leading-snug text-slate-400">
+      <p className="px-3 py-1.5 text-[11px] leading-snug text-slate-400">
         {t('common.referenceOnly')}
       </p>
     </aside>

@@ -8,10 +8,21 @@ on a phone, or archived without the rest.
 
 ## Package formats
 
-The export dialog offers **Classic** (version 1, the compatibility default)
-and **Streamable · volume + preview** (version 2). Version 2 preserves native
-raw words when the importer has them and loads a preview before native
-regions. Version 1 stores the processed Int16 display volume.
+The export dialog offers **Compact** (version 3, the default) and **Classic**
+(version 1, for older copies of CBCTer). Compact packages preserve native raw
+words when the importer has them and load a preview before native regions.
+Version 1 stores the processed Int16 display volume. Version 2, the earlier
+streamable layout, is no longer written but still opens; saving such a scan
+to the library stores it as version 3 with the same voxels.
+
+| Example (processed export) | Classic | Version 2 | **Version 3** |
+| --- | ---: | ---: | ---: |
+| OneVolume 340³ | 50.2 MB | 52.0 MB | **38.4 MB** |
+| Sidexis, 512 × 512 × 511 | 174.8 MB | 184.9 MB | **129.1 MB** |
+
+Every voxel of both was compared after conversion and is identical. What is
+left is nearly all scanner noise, which no lossless format can remove.
+
 See [streaming validation and rollout](streaming-validation.md) for the
 source audit, complete voxel comparisons, measured package sizes, and
 browser results. The legacy results below are sampled comparisons of the
@@ -21,7 +32,7 @@ processed workflow; they are not proof of native source fidelity.
 
 - **Export:** open any supported scan (whole export folder, series folder,
   or a ZIP of either), then use *Export slim package* (desktop toolbar
-  archive icon; phone *More* sheet). Choose what the package carries:
+  archive icon; phone *More* sheet) and set *Package format* to Classic. Choose what the package carries:
   - **Full + phone version (recommended):** one file with both levels.
     Desktops open full resolution; phones open the phone level and never
     read the full data out of the zip.
@@ -178,17 +189,20 @@ The reopened packages show the same window/level, and at full resolution
 the same dimensions, spacing and voxel values, as the original import.
 
 
-## Streamable packages (version 2)
+## Compact packages (versions 2 and 3)
 
 ```text
 scan.cbct.zip
 ├── cbct-scan.json
-├── chunks/0.zst
-├── chunks/1.zst
+├── chunks/0.bin      version 2: chunks/0.zst
+├── chunks/1.bin
 ├── …
-├── preview.i16
+├── preview.bin       version 2: preview.i16
 └── preview.png       optional thumbnail
 ```
+
+Both versions share the manifest, the blocks and the hashes described here;
+they differ only in how blocks and preview are coded.
 
 `volume` describes the complete canonical source grid: XYZ dimensions and
 spacing, signed or unsigned 16-bit dtype, stored bit count, optional DICOM
@@ -201,7 +215,9 @@ representation; windowing uses a separately rounded, clamped Int16 view.
 
 Blocks are 64 × 64 × 64 voxels, with smaller edge blocks. Block descriptors
 are ordered X, then Y, then Z and include their start, actual shape, encoded
-byte count and raw SHA-256. Within each block, subtract the preceding X
+byte count and raw SHA-256.
+
+**Version 2 coding** (`x-delta-byte-shuffle`). Within each block, subtract the preceding X
 sample modulo 65536, restarting each row at zero. Store all low delta bytes,
 then all high delta bytes, and encode this stream with Zstd level 3. Decode
 by unshuffling and cumulatively adding modulo 65536, then interpreting the
@@ -211,10 +227,44 @@ Zstd entries without outer compression, allowing independent range reads.
 
 `preview` is a derived Int16 array sampled at native indices `2*x, 2*y, 2*z`,
 with dimensions `ceil(nativeDimensions / 2)` and twice the spacing. It keeps
-odd edges and the source grid origin. It is ZIP-deflated and checked against
-its SHA-256. It is used for initial MPR and 3D display. Measurements are
+odd edges and the source grid origin. Version 2 stores it as a second,
+ZIP-deflated copy; version 3 derives it from the coarse half of each block.
+Either way it is checked against its SHA-256. It is used for initial MPR and 3D display. Measurements are
 blocked until the visible native slice has loaded; MPR crosshairs and slice
 navigation always use native dimensions and spacing.
+
+**Version 3 coding** (`interp-2x`). The preview is not a second copy: it
+holds every second voxel of the scan, and `chunks/N.bin` holds only the other
+seven eighths. `preview.bin` is the concatenation of one coarse part per
+block; `preview.frames` lists their byte lengths in block order. All 64³
+blocks have even starts, so every block can still be read on its own.
+
+Voxels are restored from coarse to fine. The preview part uses two such steps
+of its own and the block one more. Each step doubles the grid in seven passes,
+by the parity of the new voxels as (z, y, x): 111, 011, 101, 110, 100, 010,
+001. A voxel is guessed from the seven nearest opposite pairs of voxels that
+are already known, at most three voxels away and nearest first (ties by z, y,
+x). Outside the block, positions are mirrored at its edge. The guess is
+`floor((Σ weight × (a + b) + 2048) / 4096)`, limited to −32768…65535, with
+weights fitted per block and pass. Only the difference to the guess is stored.
+
+Each part is little-endian:
+
+| Field | Content |
+| --- | --- |
+| `u32` | Length of the Zstd frame that follows |
+| Zstd frame | `u8` flags (1 = has padding), `i32` fill; with padding, one bit per voxel (lowest bit first, 1 = padding); in preview parts, the coarsest voxels as `i32`; then per step and non-empty pass `u8` k and seven `i16` weights; then one byte per voxel; then escaped values as `i32` |
+| Low bits | The k lowest bits of each value, packed lowest bit first |
+
+A difference d is stored as `v = (d << 1) ^ (d >> 31)`: the byte is `v >> k`,
+the low bits are the noisy remainder that would not compress. Byte 255 marks
+an escape whose whole `v` is in the last list. Padding voxels are not stored;
+they count as `fill` while guessing and are set to `paddingValue` at the end.
+
+The reference is `src/lib/import/chunked/interp.ts`; `interp.wat` is a
+four-at-a-time version of its inner loop with the same results, used where
+the browser supports it. `scripts/cbct_codec.py` reads both versions in
+Python.
 
 The manifest also contains the whole canonical raw-volume SHA-256, display
 window, scalar range and known orientation. The reader checks ZIP CRCs,
@@ -223,7 +273,7 @@ sizes and decoded raw hashes. Full-volume loading verifies the complete
 raw-volume hash. These checks detect corruption; the package is not an
 authenticated provenance record.
 
-Both desktop and phone open version 2 preview-first. Desktop fills three
+Both desktop and phone open these packages preview-first. Desktop fills three
 native MPR planes; the phone fetches the selected plane. The worker uses a
 64 MiB desktop / 32 MiB light-device LRU cache of decoded chunks and at most
 four chunk operations per request. Plane requests cancel at chunk boundaries
@@ -232,9 +282,9 @@ when the cursor changes. Window/level changes reuse the current raw plane.
 derived dense arrays for the existing segmentation and panoramic tools.
 The cache limit covers decoded chunks, not total application RAM.
 
-Old readers cannot open version 2. Current CBCTer retains version 1 import,
-export and resolution switching. Exporting an existing version 1 package as
-version 2 labels its words `processed`: it cannot restore source samples
+Copies of CBCTer from before a version cannot open it. Current CBCTer retains
+version 1 import, export and resolution switching. Exporting an existing
+version 1 package as version 3 labels its words `processed`: it cannot restore source samples
 that were previously cropped, calibrated, averaged or omitted.
 
 ### Hosting
@@ -250,6 +300,6 @@ their bodies, and tells the user to download and open the ZIP locally.
 Generic download URLs and remote folder manifests retain their existing
 whole-file import path. The app service worker bypasses all Range requests.
 
-ZIP64 and encrypted archives are unsupported. Version 2 currently requires
+ZIP64 and encrypted archives are unsupported. Versions 2 and 3 require
 16-bit source words, a regular orthogonal grid, and blocks in the specified
 order. Larger-than-64 MiB region outputs require explicit full loading.

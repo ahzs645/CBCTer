@@ -803,8 +803,6 @@
         "lower": "Lower jaw",
         "all": "All teeth"
       },
-      "groupTitle_one": "Select {{count}} tooth",
-      "groupTitle_other": "Select {{count}} teeth",
       "show": "Show",
       "showAll": "Show all",
       "onlySelected": "Only selected",
@@ -832,7 +830,8 @@
         "upperLeft": "Upper left",
         "lowerRight": "Lower right",
         "lowerLeft": "Lower left"
-      }
+      },
+      "pickGroup": "Select a group…"
     },
     "review": {
       "region": "Tooth review",
@@ -1019,7 +1018,7 @@
       "mirrored": "Left and right numbers look swapped compared with the scan orientation: most teeth sit on the opposite side from their number. Check a tooth you know (a filling, a gap) before trusting them.",
       "swapped": "Left and right numbers swapped.",
       "undo": "Undo",
-      "nSelected_one": "{{count}} teeth selected",
+      "nSelected_one": "{{count}} tooth selected",
       "nSelected_other": "{{count}} teeth selected",
       "focusOn": "Look closer: {{name}}",
       "iosTitle": "Intraoral scan",
@@ -1058,7 +1057,7 @@
       "scan": "About this scan",
       "scanInfo": "{{dims}} voxels · {{spacing}}",
       "casePanel": "Case panel",
-      "nTeeth_one": "{{count}} teeth",
+      "nTeeth_one": "{{count}} tooth",
       "nTeeth_other": "{{count}} teeth",
       "ok": "OK",
       "mirroredShort": "Left and right numbers look swapped.",
@@ -1211,9 +1210,10 @@
     "level": "Level",
     "advancedHint": "Loads the whole scan and opens every tool: outlines, masks, surfaces, measurements",
     "exportFormat": "Package format",
-    "classic": "Classic · compatible with earlier versions",
-    "streamable": "Streamable · volume + preview",
-    "exportHint": "Preserves the complete native grid when available and opens a preview before loading full-resolution regions. Older packages retain their existing processed values."
+    "classic": "Classic · for older CBCTer versions",
+    "streamable": "Compact · smallest, opens fast (recommended)",
+    "exportHint": "Shows a preview first and then loads only the parts you look at, on desktop and phone. Copies of CBCTer from before this format cannot open it; choose Classic for those. A scan opened from an older package keeps the values it was saved with.",
+    "exportSummary": "Every original value is kept, about a quarter smaller than Classic."
   },
   "embed": {
     "waiting": "Waiting for the scan…",

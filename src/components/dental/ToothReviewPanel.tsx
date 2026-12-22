@@ -187,7 +187,7 @@ export function ToothReviewPanel(p: Props) {
       aria-label={t('dental.review.region')}
       className={
         p.docked
-          ? 'h-full space-y-2.5 overflow-y-auto bg-slate-900 p-3'
+          ? 'h-full space-y-1.5 overflow-y-auto bg-slate-900 px-3 py-2'
           : p.comparison.pair
             ? 'h-[47dvh] shrink-0 space-y-2 overflow-y-auto border-t border-slate-700 bg-slate-900 p-2'
             : 'absolute inset-x-0 bottom-0 z-40 max-h-[60dvh] space-y-2.5 overflow-y-auto rounded-t-2xl border border-slate-700 bg-slate-900 p-3 shadow-xl md:inset-x-auto md:bottom-8 md:right-2 md:top-14 md:max-h-none md:w-96 md:rounded-xl'
@@ -597,7 +597,7 @@ export function ToothReviewPanel(p: Props) {
           </div>
           <details
             open={!teeth.length}
-            className="rounded border border-slate-800 p-2"
+            className="border-t border-slate-800"
           >
             <summary className="touch-target cursor-pointer py-1.5 text-xs font-medium">
               {t('dental.review.add')}

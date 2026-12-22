@@ -1,5 +1,8 @@
 # Native fidelity and streaming validation
 
+> This records the validation of version 2. Version 3 has since replaced it as
+> the written format and the default; see [the package format](scan-package.md).
+
 The implementation keeps classic package export as the compatibility default
 and adds version 2 as an opt-in streamable format. Zstd level 3 with a modular
 X-row predictor and byte shuffle is the first shipping codec: it has a

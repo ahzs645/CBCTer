@@ -14,7 +14,8 @@ export interface ChunkInfo {
 }
 export interface ChunkedManifest {
   format: 'cbcter-scan';
-  version: 2;
+  /** 3 predicts blocks from the preview; 2 stored the preview twice. */
+  version: 2 | 3;
   name: string;
   createdAt: string;
   generator: string;
@@ -33,7 +34,7 @@ export interface ChunkedManifest {
     layout: 'x-fastest';
     blockSize: Vec3;
     codec: 'zstd';
-    filter: 'x-delta-byte-shuffle';
+    filter: 'x-delta-byte-shuffle' | 'interp-2x';
     sha256: string;
     chunks: ChunkInfo[];
   };
@@ -42,7 +43,11 @@ export interface ChunkedManifest {
     dimensions: Vec3;
     spacing: Vec3;
     dtype: 'int16';
-    encoding: 'raw';
+    /** `interp-2x`: native words, one independently packed frame per block. */
+    encoding: 'raw' | 'interp-2x';
+    /** Byte length of each frame, in block order (version 3). */
+    frames?: number[];
+    /** Of the display values, whatever the encoding. */
     sha256: string;
     sampling: 'nearest';
     step: 2;
@@ -58,6 +63,10 @@ const vec = (v: unknown): v is Vec3 =>
 const positiveDimensions = (v: unknown): v is Vec3 =>
   vec(v) && v.every((n) => Number.isInteger(n) && n > 0);
 const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+export const chunkFile = (version: 2 | 3, index: number) =>
+  `chunks/${index}.${version === 3 ? 'bin' : 'zst'}`;
+export const previewFile = (version: 2 | 3) =>
+  version === 3 ? 'preview.bin' : 'preview.i16';
 export function blockDescriptors(
   dimensions: Vec3,
   size: Vec3 = [64, 64, 64],
@@ -87,8 +96,9 @@ export function parseChunkedManifest(text: string): ChunkedManifest {
       m.extensions.analysis.manifest !== 'analysis/manifest.json')
   )
     throw new Error('Unsupported analysis extension.');
-  if (m?.format !== 'cbcter-scan' || m.version !== 2)
+  if (m?.format !== 'cbcter-scan' || (m.version !== 2 && m.version !== 3))
     throw new Error('Unsupported chunked scan package.');
+  const predicted = m.version === 3;
   if (
     typeof m.name !== 'string' ||
     m.name.length > 1024 ||
@@ -128,7 +138,7 @@ export function parseChunkedManifest(text: string): ChunkedManifest {
     v.byteOrder !== 'little-endian' ||
     v.layout !== 'x-fastest' ||
     v.codec !== 'zstd' ||
-    v.filter !== 'x-delta-byte-shuffle' ||
+    v.filter !== (predicted ? 'interp-2x' : 'x-delta-byte-shuffle') ||
     !vec(v.blockSize) ||
     v.blockSize.some((n) => n !== 64) ||
     !hash(v.sha256) ||
@@ -181,7 +191,7 @@ export function parseChunkedManifest(text: string): ChunkedManifest {
   const files = new Set<string>();
   v.chunks.forEach((c, i) => {
     if (
-      c.file !== `chunks/${i}.zst` ||
+      c.file !== chunkFile(m.version, i) ||
       files.has(c.file) ||
       !vec(c.start) ||
       !vec(c.shape) ||
@@ -197,9 +207,15 @@ export function parseChunkedManifest(text: string): ChunkedManifest {
   });
   if (
     !p ||
-    p.file !== 'preview.i16' ||
+    p.file !== previewFile(m.version) ||
     p.dtype !== 'int16' ||
-    p.encoding !== 'raw' ||
+    p.encoding !== (predicted ? 'interp-2x' : 'raw') ||
+    (predicted &&
+      (!Array.isArray(p.frames) ||
+        p.frames.length !== expected.length ||
+        p.frames.some(
+          (n) => !Number.isSafeInteger(n) || n < 5 || n > 256 * 1024,
+        ))) ||
     p.sampling !== 'nearest' ||
     p.step !== 2 ||
     !positiveDimensions(p.dimensions) ||

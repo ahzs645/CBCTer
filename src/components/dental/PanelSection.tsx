@@ -60,7 +60,7 @@ export function PanelSection({
     ) : null;
   if (!collapsible)
     return (
-      <section className="space-y-2 border-b border-slate-800 px-3 py-2.5 [@media(pointer:coarse)]:space-y-4">
+      <section className="space-y-1.5 border-b border-slate-800 px-3 py-1.5 [@media(pointer:coarse)]:space-y-4">
         <div className="flex items-center justify-between">
           <h2>{heading}</h2>
           {infoButton}
@@ -80,7 +80,7 @@ export function PanelSection({
     }
   };
   return (
-    <section className="border-b border-slate-800 px-3 py-1">
+    <section className="border-b border-slate-800 px-3 [@media(pointer:coarse)]:py-1">
       <div className="flex items-center gap-1">
       <h2 className="min-w-0 flex-1">
         <button
@@ -111,7 +111,7 @@ export function PanelSection({
       </div>
       {infoText}
       {open ? (
-        <div className="space-y-2 pb-1 pt-1 [@media(pointer:coarse)]:space-y-4 [@media(pointer:coarse)]:pt-2">
+        <div className="space-y-1.5 pb-2 [@media(pointer:coarse)]:space-y-4 [@media(pointer:coarse)]:pt-2">
           {children}
         </div>
       ) : null}
@@ -210,7 +210,7 @@ export function PanelNotice({
   return (
     <div
       role={alert ? 'alert' : undefined}
-      className="rounded border border-amber-400/40 bg-amber-950/40 px-2 py-1.5 text-xs leading-snug text-amber-100"
+      className="rounded border border-amber-400/40 bg-amber-950/40 px-2 py-0.5 text-xs leading-snug text-amber-100"
     >
       <div className="flex min-h-6 items-center gap-2">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">

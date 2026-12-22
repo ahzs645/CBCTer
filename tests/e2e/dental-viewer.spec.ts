@@ -88,6 +88,7 @@ test('exports a slim .cbct.zip package and reopens it from the import screen', a
   const dialog = page.getByRole('dialog', { name: 'Export the scan' });
   await expect(dialog.getByRole('textbox')).toHaveValue(/^CBCT_\d{8}$/);
   await dialog.getByRole('textbox').fill('CT_20260101120000');
+  await dialog.getByLabel('Package format').selectOption('classic');
   const downloadPromise = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export .cbct.zip' }).click();
   const download = await downloadPromise;
@@ -110,7 +111,7 @@ test('exports a slim .cbct.zip package and reopens it from the import screen', a
   await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.05);
   await expect(page.locator('footer')).toContainText('Value -800');
 
-  // The default package carries both levels; the desktop opened full, and
+  // The classic package carries both levels; the desktop opened full, and
   // the side panel can switch to the phone level and back.
   await page.getByRole('button', { name: /^About this scan/ }).click();
   await expect(page.getByRole('button', { name: 'Full', exact: true })).toHaveAttribute(
@@ -181,6 +182,7 @@ test.describe('phone layout', () => {
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('button', { name: 'Export .cbct.zip' }).tap();
     const dialog = page.getByRole('dialog', { name: 'Export the scan' });
+    await dialog.getByLabel('Package format').selectOption('classic');
     await expect(dialog.getByLabel(/Full \+ phone version/)).toBeChecked();
     const downloadPromise = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Export .cbct.zip' }).tap();

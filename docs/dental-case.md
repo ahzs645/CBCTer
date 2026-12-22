@@ -16,9 +16,9 @@ CBCTer offers **Scan only** and **Scan + analysis** in the package export dialog
 
 ```text
 case.cbct.zip
-├── cbct-scan.json                  version 2 native scan manifest
-├── chunks/*.zst                    unchanged native scan words
-├── preview.i16                     calibrated preview
+├── cbct-scan.json                  version 3 native scan manifest
+├── chunks/*.bin                    unchanged native scan words
+├── preview.bin                     every second voxel, the preview
 ├── analysis/manifest.json          analysis version 1
 ├── analysis/layer-N/*.zst          masks, anatomy, teeth, predictions
 ├── meshes/N.stl                    optional physical-mm surfaces

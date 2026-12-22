@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native v2 case ZIP <-> registered GPU NIfTI result <-> CBCTer archives.
+"""Native case ZIP <-> registered GPU NIfTI result <-> CBCTer archives.
 No uploads or model downloads. Run in Colab or locally. Inference adapters are
 separate: this module validates registration and preserves original predictions.
 """
@@ -7,6 +7,7 @@ import argparse
 import copy
 import hashlib
 import json
+import sys
 import time
 import uuid
 import zipfile
@@ -16,6 +17,9 @@ import jcs
 import numpy as np
 import SimpleITK as sitk
 import zstandard as zstd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cbct_codec import block_reader  # noqa: E402
 
 IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 COLORS = ['#38bdf8', '#a78bfa', '#f59e0b', '#34d399', '#fb7185']
@@ -39,22 +43,16 @@ def load_scan(path):
     with zipfile.ZipFile(path) as archive:
         manifest = json.loads(archive.read('cbct-scan.json'))
         v = manifest['volume']
-        if (manifest.get('format'), manifest.get('version'), v.get('codec'), v.get('filter'),
-            v.get('byteOrder'), v.get('layout')) != ('cbcter-scan', 2, 'zstd', 'x-delta-byte-shuffle', 'little-endian', 'x-fastest'):
-            raise ValueError('Export a native version-2 Scan only package from CBCTer.')
+        read_block = block_reader(archive, manifest)
         raw = np.zeros(v['dimensions'][::-1], dtype='<i2' if v['dtype'] == 'int16' else '<u2')
         expected = [(x,y,z) for z in range(0,v['dimensions'][2],64) for y in range(0,v['dimensions'][1],64) for x in range(0,v['dimensions'][0],64)]
         if len(expected) != len(v['chunks']): raise ValueError('Incomplete native chunk grid')
-        for start, chunk in zip(expected, v['chunks']):
+        for index, (start, chunk) in enumerate(zip(expected, v['chunks'])):
             if list(start) != chunk['start']: raise ValueError('Invalid chunk order')
             shape = [min(64, n-s) for n,s in zip(v['dimensions'], start)]
             if shape != chunk['shape']: raise ValueError('Invalid chunk coverage')
-            encoded = archive.read(chunk['file'])
-            count = int(np.prod(shape))
-            if len(encoded) != chunk['bytes'] or zstd.frame_content_size(encoded) != count * 2: raise ValueError('Invalid chunk length')
-            shuffled = np.frombuffer(zstd.ZstdDecompressor().decompress(encoded, max_output_size=count*2), np.uint8)
-            delta = shuffled[:count].astype(np.uint16) | (shuffled[count:].astype(np.uint16) << 8)
-            words = np.cumsum(delta.reshape(-1,shape[0]), axis=1, dtype=np.uint32).astype('<u2').reshape(shape[::-1])
+            if archive.getinfo(chunk['file']).file_size != chunk['bytes']: raise ValueError('Invalid chunk length')
+            words = read_block(index, chunk)
             if digest(words.tobytes()) != chunk['sha256']: raise ValueError('Native chunk checksum failed')
             x,y,z = start; sx,sy,sz = shape
             raw[z:z+sz,y:y+sy,x:x+sx] = words.view(raw.dtype)

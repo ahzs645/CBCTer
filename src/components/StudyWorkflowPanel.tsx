@@ -263,7 +263,7 @@ export function StudyWorkflowPanel({
   ];
 
   return (
-    <section className="min-w-0 border-b border-slate-800 p-2.5">
+    <section className="min-w-0 border-b border-slate-800 px-3 py-1.5">
       <div
         className="grid gap-0.5"
         style={{
@@ -290,11 +290,11 @@ export function StudyWorkflowPanel({
       </div>
 
       {tab === 'chart' && chartPanel ? (
-        <div className="mt-3">{chartPanel}</div>
+        <div className="mt-2">{chartPanel}</div>
       ) : null}
 
       {tab === 'study' ? (
-        <div className="mt-3 space-y-3 text-xs text-slate-400">
+        <div className="mt-2 space-y-2 text-xs text-slate-400">
           <div className="rounded border border-slate-800 bg-slate-950 p-2">
             <Select
               block
@@ -405,7 +405,7 @@ export function StudyWorkflowPanel({
       ) : null}
 
       {tab === 'masks' ? (
-        <div className="mt-3 space-y-3">
+        <div className="mt-2 space-y-2">
           <div>
             <Select
               block
@@ -847,7 +847,7 @@ export function StudyWorkflowPanel({
       ) : null}
 
       {tab === 'surfaces' ? (
-        <div className="mt-3 space-y-3 text-xs text-slate-400">
+        <div className="mt-2 space-y-2 text-xs text-slate-400">
           <div
             className="flex gap-0.5 rounded-md border border-slate-700 p-0.5"
             role="group"
@@ -896,7 +896,7 @@ export function StudyWorkflowPanel({
           ) : null}
           <div className="space-y-1.5">
             {state.surfaces.length === 0 ? (
-              <div className="rounded border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-500">
+              <div className="rounded border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-slate-500">
                 {t('workflow.surfaces.empty')}
               </div>
             ) : (
@@ -964,11 +964,11 @@ export function StudyWorkflowPanel({
       ) : null}
 
       {tab === 'measures' && measuresPanel ? (
-        <div className="mt-3">{measuresPanel}</div>
+        <div className="mt-2">{measuresPanel}</div>
       ) : null}
 
       {tab === 'measures' && !measuresPanel ? (
-        <div className="mt-3 space-y-2 text-xs text-slate-400">
+        <div className="mt-2 space-y-2 text-xs text-slate-400">
           <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-slate-500">
             <Activity className="h-3.5 w-3.5" aria-hidden="true" />
             {t('workflow.measures.tools')}
@@ -976,7 +976,7 @@ export function StudyWorkflowPanel({
           <div>{t('workflow.measures.distance')}</div>
           <div>{t('workflow.measures.angle')}</div>
           <div>{t('workflow.measures.roi')}</div>
-          <div className="mt-3 space-y-1.5">
+          <div className="mt-2 space-y-1.5">
             {state.annotations.length > 0 ? (
               <div className="mb-2 space-y-1.5">
                 {state.annotations.map((annotation) => (
@@ -984,7 +984,7 @@ export function StudyWorkflowPanel({
                     key={annotation.id}
                     type="button"
                     className={cn(
-                      'w-full rounded border bg-slate-950 px-2.5 py-2 text-left',
+                      'w-full rounded border bg-slate-950 px-2 py-1.5 text-left',
                       state.activeAnnotationId === annotation.id
                         ? 'border-sky-500/70'
                         : 'border-slate-800',
@@ -1006,7 +1006,7 @@ export function StudyWorkflowPanel({
               </div>
             ) : null}
             {state.measurements.length === 0 ? (
-              <div className="rounded border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-500">
+              <div className="rounded border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-slate-500">
                 {t('workflow.measures.empty')}
               </div>
             ) : (
@@ -1014,7 +1014,7 @@ export function StudyWorkflowPanel({
                 <div
                   key={measurement.id}
                   className={cn(
-                    'rounded border bg-slate-950 px-2.5 py-2',
+                    'rounded border bg-slate-950 px-2 py-1.5',
                     state.activeMeasurementId === measurement.id
                       ? 'border-sky-500/70'
                       : 'border-slate-800',
@@ -1052,7 +1052,7 @@ export function StudyWorkflowPanel({
       ) : null}
 
       {tab === 'export' ? (
-        <div className="mt-3 space-y-2 text-xs text-slate-400">
+        <div className="mt-2 space-y-2 text-xs text-slate-400">
           <Button variant="primary" size="sm" block onClick={onExportProject}>
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             {t('workflow.export.downloadProject')}

@@ -3,12 +3,23 @@ import { zipSync, type Zippable } from 'fflate';
 import { VolumeAxis, type LoadedVolume, type Vec3 } from '../../../types';
 import { displaySample, type NativeVoxelVolume } from '../../volume/native';
 import type { ScanPackageOptions } from '../scanPackage';
-import { encodeChunk, sha256 } from './codec';
+import { encodeScanBlock, sha256 } from './codec';
 import {
   blockDescriptors,
+  chunkFile,
+  previewFile,
   parseChunkedManifest,
   type ChunkedManifest,
 } from './manifest';
+export function joinBytes(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
 export async function buildChunkedPackage(
   volume: Pick<LoadedVolume, 'voxels' | 'meta' | 'native'>,
   options: ScanPackageOptions,
@@ -46,6 +57,7 @@ export async function buildChunkedPackage(
     displayMax = -Infinity;
   const files: Zippable = {};
   const chunks: ChunkedManifest['volume']['chunks'] = [];
+  const frames: Uint8Array[] = [];
   for (const { start, shape } of blockDescriptors(m.dimensions)) {
     const words =
       m.dtype === 'int16'
@@ -65,15 +77,20 @@ export async function buildChunkedPackage(
         displayMax = Math.max(displayMax, value);
       }
     }
-    const encoded = await encodeChunk(words, shape[0]);
-    const file = `chunks/${chunks.length}.zst`;
-    // Already-compressed Zstd streams are ZIP-stored for independent reads.
-    files[file] = [encoded, { level: 0 }];
+    const { detail, base } = await encodeScanBlock(
+      words,
+      shape,
+      m.paddingValue,
+    );
+    const file = chunkFile(3, chunks.length);
+    // Already-compressed blocks are ZIP-stored for independent reads.
+    files[file] = [detail, { level: 0 }];
+    frames.push(base);
     chunks.push({
       file,
       start,
       shape,
-      bytes: encoded.length,
+      bytes: detail.length,
       sha256: await sha256(words),
     });
   }
@@ -89,7 +106,7 @@ export async function buildChunkedPackage(
       }
   const manifest: ChunkedManifest = {
     format: 'cbcter-scan',
-    version: 2,
+    version: 3,
     name: options.name,
     createdAt: (options.createdAt ?? new Date()).toISOString(),
     generator: 'CBCTer',
@@ -103,16 +120,17 @@ export async function buildChunkedPackage(
       layout: 'x-fastest',
       blockSize: [64, 64, 64],
       codec: 'zstd',
-      filter: 'x-delta-byte-shuffle',
+      filter: 'interp-2x',
       sha256: await sha256(voxels),
       chunks,
     },
     preview: {
-      file: 'preview.i16',
+      file: previewFile(3),
       dimensions,
       spacing: m.spacing.map((n) => 2 * n) as Vec3,
       dtype: 'int16',
-      encoding: 'raw',
+      encoding: 'interp-2x',
+      frames: frames.map((frame) => frame.length),
       sha256: await sha256(preview),
       sampling: 'nearest',
       step: 2,
@@ -129,7 +147,7 @@ export async function buildChunkedPackage(
     },
   };
   parseChunkedManifest(JSON.stringify(manifest));
-  files['preview.i16'] = [new Uint8Array(preview.buffer), { level: 6 }];
+  files[manifest.preview.file] = [joinBytes(frames), { level: 0 }];
   if (options.previewPng)
     files['preview.png'] = [options.previewPng, { level: 0 }];
   if (options.analysis) {

@@ -116,7 +116,7 @@ for (const scan of ['onevolume', 'sidexis']) {
       workspace.labelmaps!.push({id:bone.id,data:new Uint8Array(onlyAnatomy.buffer)});
     }
     const caseFiles = await buildCaseFiles(volume, manifest, workspace);
-    const files: Zippable = Object.fromEntries(Object.entries(unzipSync(original)).map(([path,data])=>[path,[data,{level:path.endsWith('.zst')?0:6}]]));
+    const files: Zippable = Object.fromEntries(Object.entries(unzipSync(original)).map(([path,data])=>[path,[data,{level:/\.(zst|bin)$/.test(path)?0:6}]]));
     const extended = {...manifest,extensions:{...manifest.extensions,analysis:{version:1,manifest:'analysis/manifest.json'}}};
     files['cbct-scan.json'] = new TextEncoder().encode(JSON.stringify(extended));
     Object.assign(files,caseFiles.files);

@@ -59,7 +59,7 @@ async function readPackage(
     const manifestText = new TextDecoder().decode(
       await readZipEntry(zipSource, manifestItem),
     );
-    if (JSON.parse(manifestText).version === 2) {
+    if (JSON.parse(manifestText).version >= 2) {
       const session = new ChunkedSession(
         zipEntry.remoteUrl
           ? { url: zipEntry.remoteUrl }
@@ -99,7 +99,7 @@ async function readPackage(
   const manifestEntry = findManifest(source);
   if (!manifestEntry) throw new Error('No CBCTer scan package manifest found.');
   const manifestText = await manifestEntry.file.text();
-  if (JSON.parse(manifestText).version === 2) {
+  if (JSON.parse(manifestText).version >= 2) {
     const root = getEntryPath(manifestEntry).split('/').slice(0, -1).join('/');
     const files = Object.fromEntries(
       source.entries.map((e) => [

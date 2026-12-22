@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless OralSeg case runner for an already provisioned Colab GPU runtime.
 
-Upload this script, cbct_gpu_bridge.py, split_oralseg_instances.py and
+Upload this script, cbct_gpu_bridge.py, cbct_codec.py, split_oralseg_instances.py and
 run_oralseg_gpu.py to /content, then
 run with /content/cbct-gpu-env/bin/python. Setup: setup_cbct_colab_gpu.py.
 """

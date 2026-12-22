@@ -2598,7 +2598,7 @@ export default function ProgressiveViewerPage({
     </button>
   );
   const caseActions = (
-    <div className="space-y-1.5 px-3 py-2">
+    <div className="space-y-1 px-3 py-1.5">
       <div className="flex gap-2">
         {saveToLibrary}
         {fullEditorButton}
@@ -3023,14 +3023,14 @@ export default function ProgressiveViewerPage({
     <button
       type="button"
       onClick={() => setWideView(view)}
-      className="inline-flex min-h-9 touch-target flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
+      className="inline-flex min-h-8 touch-target flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
     >
       {icon}
       {label}
     </button>
   );
   const wideButtons = (
-    <div className="flex gap-2 border-b border-slate-800 px-3 py-2">
+    <div className="flex gap-2 border-b border-slate-800 px-3 py-1.5">
       {wideButton(
         'panorama',
         <ScanLine className="h-4 w-4" aria-hidden="true" />,

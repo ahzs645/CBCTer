@@ -251,7 +251,7 @@ for (const mobile of [false, true]) {
       };
       await openCase(page);
       await openTeeth(page, mobile);
-      await button('All teeth').click();
+      await page.getByLabel('Select a group of teeth').selectOption('all');
       await page.getByLabel('Show surrounding bone').uncheck();
       await button('Save to library').click();
       await expect(status).toContainText('Version saved');
@@ -335,7 +335,7 @@ for (const mobile of [false, true]) {
       });
       await openCase(page);
       await openTeeth(page, mobile);
-      await button('All teeth').click();
+      await page.getByLabel('Select a group of teeth').selectOption('all');
       await page.getByLabel('Show surrounding bone').check();
       await page.getByLabel('Select several').check();
       await button('Full editor').click();
@@ -376,7 +376,7 @@ for (const mobile of [false, true]) {
       await expect(
         panel.getByLabel('Selected tooth instance').locator('option'),
       ).toHaveCount(5);
-      await button('All teeth').click();
+      await page.getByLabel('Select a group of teeth').selectOption('all');
       await expect(selected).toHaveCount(4);
       await expect(panel.getByText(/overlap: probably/)).toHaveCount(0);
       await expect(
@@ -392,7 +392,7 @@ for (const mobile of [false, true]) {
       await exportButton.click();
       expect(await (await download).failure()).toBeNull();
 
-      await button('All teeth').click();
+      await page.getByLabel('Select a group of teeth').selectOption('all');
       await button('Close tooth review').click();
       const saved = join(root, 'comparison.cbct.zip');
       await exportCase(page, saved, mobile);

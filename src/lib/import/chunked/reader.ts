@@ -1,7 +1,14 @@
 import type { Vec3 } from '../../../types';
 import { blobSource, httpSource, type ByteSource } from '../byteSource';
 import { readZipIndex, readZipEntry } from '../zipIndex';
-import { decodeChunk, sha256 } from './codec';
+import { displaySample } from '../../volume/native';
+import {
+  baseShape,
+  decodeBase,
+  decodeChunk,
+  decodeDetail,
+  sha256,
+} from './codec';
 import {
   parseChunkedManifest,
   type ChunkInfo,
@@ -42,6 +49,50 @@ export class ChunkedReader {
   fileBytes(name: string, expected?: number) {
     return this.readEntry(name, expected);
   }
+  /**
+   * The packed preview stays in memory: every block of a version 3 scan is
+   * predicted from its part of it.
+   */
+  private packedPreview?: Promise<Uint8Array>;
+  private frameStarts?: number[];
+  private async base(index: number) {
+    const { preview: p, volume: v } = this.manifest;
+    if (!this.frameStarts) {
+      let at = 0;
+      this.frameStarts = [0, ...p.frames!.map((n) => (at += n))];
+    }
+    const total = this.frameStarts[p.frames!.length];
+    this.packedPreview ??= this.readEntry(p.file, total).catch((error) => {
+      this.packedPreview = undefined;
+      throw error;
+    });
+    const bytes = await this.packedPreview;
+    return decodeBase(
+      bytes.subarray(this.frameStarts[index], this.frameStarts[index + 1]),
+      v.chunks[index].shape,
+      v,
+    );
+  }
+  private async predictedPreview(): Promise<Int16Array> {
+    const { preview: p, volume: v } = this.manifest;
+    const [width, height, depth] = p.dimensions;
+    const out = new Int16Array(width * height * depth);
+    for (let index = 0; index < v.chunks.length; index++) {
+      const [x, y, z] = v.chunks[index].start.map((n) => n / 2);
+      const [w, h, d] = baseShape(v.chunks[index].shape);
+      const words = await this.base(index);
+      let from = 0;
+      for (let k = 0; k < d; k++)
+        for (let j = 0; j < h; j++) {
+          let to = ((z + k) * height + y + j) * width + x;
+          for (let i = 0; i < w; i++)
+            out[to++] = displaySample(words[from++], v);
+        }
+    }
+    if ((await sha256(out)) !== p.sha256)
+      throw new Error('Preview checksum mismatch.');
+    return out;
+  }
   fork(manifest: ChunkedManifest) {
     const fork = new ChunkedReader(
       manifest,
@@ -63,6 +114,7 @@ export class ChunkedReader {
   }
   async preview(): Promise<Int16Array> {
     const p = this.manifest.preview;
+    if (p.encoding === 'interp-2x') return this.predictedPreview();
     const bytes = await this.readEntry(
       p.file,
       p.dimensions.reduce((a, b) => a * b, 2),
@@ -76,7 +128,8 @@ export class ChunkedReader {
       ) as ArrayBuffer,
     );
   }
-  private async chunk(c: ChunkInfo): Promise<Int16Array | Uint16Array> {
+  /** One verified block, x-fastest. */
+  async chunk(c: ChunkInfo): Promise<Int16Array | Uint16Array> {
     const cached = this.shared.cache.get(c.file);
     if (cached) {
       this.shared.cacheHits++;
@@ -88,11 +141,16 @@ export class ChunkedReader {
     if (pending) return pending;
     const promise = (async () => {
       const data = await this.readEntry(c.file, c.bytes);
-      const words = await decodeChunk(
-        data,
-        c.shape,
-        this.manifest.volume.dtype,
-      );
+      const v = this.manifest.volume;
+      const words =
+        v.filter === 'interp-2x'
+          ? await decodeDetail(
+              data,
+              await this.base(v.chunks.indexOf(c)),
+              c.shape,
+              v,
+            )
+          : await decodeChunk(data, c.shape, v.dtype);
       if ((await sha256(words)) !== c.sha256)
         throw new Error('Native chunk checksum mismatch.');
       this.shared.decodedChunks++;
@@ -264,11 +322,11 @@ export async function openChunkedReader(
       )
         throw new Error(`Missing or invalid package entry ${name}.`);
       if (
-        name.endsWith('.zst') &&
+        /^(chunks|analysis)\/.*\.(zst|bin)$/.test(name) &&
         (entry.method !== 0 || entry.size !== entry.compressedSize)
       )
         throw new Error(
-          'Zstd chunks must be stored without outer ZIP compression.',
+          'Scan blocks must be stored without outer ZIP compression.',
         );
       return readZipEntry(bytes, entry);
     };

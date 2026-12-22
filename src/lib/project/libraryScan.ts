@@ -2,13 +2,18 @@ import { sha256 as incrementalHash } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { geometryHash } from '../case/binding';
-import { decodeChunk, sha256 } from '../import/chunked/codec';
+import { encodeScanBlock } from '../import/chunked/codec';
 import {
   openChunkedReader,
   type PackageSourceDescriptor,
 } from '../import/chunked/reader';
-import { buildChunkedPackage } from '../import/chunked/package';
-import type { ChunkedManifest } from '../import/chunked/manifest';
+import { buildChunkedPackage, joinBytes } from '../import/chunked/package';
+import {
+  chunkFile,
+  parseChunkedManifest,
+  previewFile,
+  type ChunkedManifest,
+} from '../import/chunked/manifest';
 import type { NativeVoxelMetadata } from '../volume/native';
 import type { LoadedVolume } from '../../types';
 
@@ -37,7 +42,8 @@ export type ScanInput =
   | { volume: Pick<LoadedVolume, 'meta' | 'voxels' | 'native'>; name: string };
 
 /** Separate a streamable archive without materializing its native grid or
- * persisting the original, potentially mixed scan + analysis ZIP. */
+ * persisting the original, potentially mixed scan + analysis ZIP. Older
+ * version 2 scans are repacked block by block into the smaller version 3. */
 export async function packScan(input: ScanInput): Promise<LibraryScan> {
   if ('volume' in input) {
     const { volume, name } = input;
@@ -52,7 +58,11 @@ export async function packScan(input: ScanInput): Promise<LibraryScan> {
     };
   }
   const reader = await openChunkedReader(input.source, 0);
-  const manifest = { ...reader.manifest };
+  const manifest = structuredClone(reader.manifest);
+  const repack = manifest.version === 2;
+  const frames: Uint8Array[] = [];
+  // Checks the preview against its hash before anything is stored.
+  await reader.preview();
   delete manifest.extensions;
   const v = manifest.volume;
   const parts: BlobPart[] = [];
@@ -67,31 +77,18 @@ export async function packScan(input: ScanInput): Promise<LibraryScan> {
     zip.add(entry);
     entry.push(data, true);
   }
-  add(
-    'cbct-scan.json',
-    new TextEncoder().encode(JSON.stringify(manifest)),
-    true,
-  );
-  add(
-    manifest.preview.file,
-    new Uint8Array((await reader.preview()).buffer),
-    true,
-  );
   // Hash in native x-fastest order, even though the file is tiled.
   const [width, height, depth] = v.dimensions;
   const hasher = incrementalHash.create();
   const slab = new Uint16Array(width * height * Math.min(depth, 64));
-  let base = 0;
-  for (const c of v.chunks) {
+  let slabStart = 0;
+  for (const [index, c] of reader.manifest.volume.chunks.entries()) {
     const [x, y, z] = c.start;
-    if (z !== base) {
+    if (z !== slabStart) {
       hasher.update(new Uint8Array(slab.buffer));
-      base = z;
+      slabStart = z;
     }
-    const encoded = await reader.fileBytes(c.file, c.bytes);
-    const words = await decodeChunk(encoded, c.shape, v.dtype);
-    if ((await sha256(words)) !== c.sha256)
-      throw new Error('Scan block checksum mismatch.');
+    const words = await reader.chunk(c);
     const [w, h, d] = c.shape;
     for (let k = 0; k < d; k++)
       for (let j = 0; j < h; j++) {
@@ -101,13 +98,49 @@ export async function packScan(input: ScanInput): Promise<LibraryScan> {
           (k * height + y + j) * width + x,
         );
       }
-    add(c.file, encoded);
+    if (repack) {
+      const { detail, base } = await encodeScanBlock(
+        words,
+        c.shape,
+        v.paddingValue,
+      );
+      const file = chunkFile(3, index);
+      v.chunks[index] = { ...c, file, bytes: detail.length };
+      frames.push(base);
+      add(file, detail);
+    } else add(c.file, await reader.fileBytes(c.file, c.bytes));
   }
   hasher.update(
-    new Uint8Array(slab.buffer, 0, (depth - base) * width * height * 2),
+    new Uint8Array(slab.buffer, 0, (depth - slabStart) * width * height * 2),
   );
   if (bytesToHex(hasher.digest()) !== v.sha256)
     throw new Error('Scan checksum mismatch.');
+  if (repack) {
+    manifest.version = 3;
+    v.filter = 'interp-2x';
+    manifest.preview = {
+      ...manifest.preview,
+      file: previewFile(3),
+      encoding: 'interp-2x',
+      frames: frames.map((frame) => frame.length),
+    };
+    parseChunkedManifest(JSON.stringify(manifest));
+    add(manifest.preview.file, joinBytes(frames));
+  } else {
+    const { file, frames: sizes } = manifest.preview;
+    add(
+      file,
+      await reader.fileBytes(
+        file,
+        sizes!.reduce((a, b) => a + b, 0),
+      ),
+    );
+  }
+  add(
+    'cbct-scan.json',
+    new TextEncoder().encode(JSON.stringify(manifest)),
+    true,
+  );
   zip.end();
   return {
     manifest,

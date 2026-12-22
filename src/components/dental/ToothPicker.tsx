@@ -67,7 +67,7 @@ export function ToothArchGrid({
   const touch = preferQuadrants || narrow;
   // Quadrant cells only need finger height where there are fingers.
   const size = touch
-    ? 'h-8 text-xs [@media(any-pointer:coarse)]:h-11 [@media(any-pointer:coarse)]:text-sm'
+    ? 'h-7 text-xs [@media(any-pointer:coarse)]:h-11 [@media(any-pointer:coarse)]:text-sm'
     : 'h-7 text-[10px] tracking-tighter';
   const toothName = (fdi: number) => localToothName(tr, fdi);
   const shown = (t: ToothInstance) => (swapSides ? mirrorFdi(t.fdi) : t.fdi);
@@ -185,11 +185,14 @@ export function ToothArchGrid({
   // Phones: one row of eight per quadrant, so each tooth is about 44 px
   // wide instead of a sixteenth of the screen.
   const quadrant = (key: string, numbers: number[]) => (
-    <div key={key}>
-      <div className="text-[10px] uppercase tracking-wide text-slate-400">
+    <div
+      key={key}
+      className="flex items-center gap-1.5 [@media(any-pointer:coarse)]:block"
+    >
+      <div className="w-10 shrink-0 text-[9px] uppercase leading-tight tracking-wide text-slate-400 [@media(any-pointer:coarse)]:w-auto [@media(any-pointer:coarse)]:text-[10px]">
         {tr(`dental.picker.quadrant.${key}`)}
       </div>
-      <div className="grid grid-cols-8 gap-1">
+      <div className="grid min-w-0 flex-1 grid-cols-8 gap-1">
         {numbers.map((fdi) => (
           <div key={fdi} className="min-w-0">
             {cell(fdi, byFdi.get(fdi), tr('dental.toothNames.unknown', { fdi }))}
@@ -202,7 +205,7 @@ export function ToothArchGrid({
     return (
       <div
         ref={chart}
-        className="space-y-1.5"
+        className="space-y-1 [@media(any-pointer:coarse)]:space-y-1.5"
         role="group"
         aria-label={tr('dental.picker.teeth')}
       >
@@ -247,9 +250,6 @@ export function ToothArchGrid({
   );
 }
 
-const chip =
-  'min-h-7 touch-target rounded-full border border-slate-700 bg-slate-900 px-2.5 text-[11px] text-slate-200 hover:border-sky-500/60 hover:bg-slate-800 disabled:opacity-40';
-
 export function ToothGroupChips({
   onPick,
   available,
@@ -264,16 +264,9 @@ export function ToothGroupChips({
 }) {
   const { t } = useTranslation();
   return (
-    <div
-      className="flex flex-wrap gap-1.5 [@media(pointer:coarse)]:gap-3"
-      aria-label={t('dental.picker.groupsLabel')}
-    >
+    <div className="flex items-center gap-1.5 [@media(pointer:coarse)]:gap-3">
       <label
-        className={cn(
-          chip,
-          'inline-flex cursor-pointer items-center gap-1.5',
-          multi && 'border-sky-500/70 bg-sky-500/15',
-        )}
+        className="touch-target inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-slate-200"
         title={t('dental.review.multiTitle')}
       >
         <input
@@ -285,21 +278,21 @@ export function ToothGroupChips({
         {t('dental.review.multi')}
       </label>
       {/* Groups this scan has no teeth for are left out. */}
-      {TOOTH_GROUPS.filter((group) => available(group.id) > 0).map((g) => {
-        const count = available(g.id);
-        const label = t(`dental.picker.groups.${g.id}`);
-        return (
-          <button
-            key={g.id}
-            type="button"
-            className={chip}
-            onClick={() => onPick(g.id)}
-            title={t('dental.picker.groupTitle', { group: label, count })}
-          >
-            {label}
-          </button>
-        );
-      })}
+      <select
+        className="touch-target ml-auto min-h-7 min-w-0 rounded border border-slate-700 bg-slate-900 px-1.5 text-[11px] text-slate-200 hover:border-sky-500/60 [@media(pointer:coarse)]:min-h-11"
+        aria-label={t('dental.picker.groupsLabel')}
+        value=""
+        onChange={(event) => onPick(event.target.value as ToothGroupId)}
+      >
+        <option value="" disabled>
+          {t('dental.picker.pickGroup')}
+        </option>
+        {TOOTH_GROUPS.filter((group) => available(group.id) > 0).map((g) => (
+          <option key={g.id} value={g.id}>
+            {t(`dental.picker.groups.${g.id}`)} ({available(g.id)})
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

@@ -422,7 +422,7 @@ export async function versionPackage(id: string): Promise<File> {
   });
   const add = (name: string, data: Uint8Array) => {
     // Chunks must stay stored: they are read by byte range.
-    const entry = /\.(zst|png)$/.test(name)
+    const entry = /\.(zst|bin|png)$/.test(name)
       ? new ZipPassThrough(name)
       : new ZipDeflate(name, { level: 6 });
     zip.add(entry);

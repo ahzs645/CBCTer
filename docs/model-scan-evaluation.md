@@ -116,7 +116,7 @@ TIPs fold_all checkpoints are 337,235,449 B (binary teeth), 337,672,633 B (pulp)
 
 1. Choose a Colab GPU runtime. Free availability is not guaranteed. No cloud GPU was launched or tested in this CPU session.
 2. Select OralSeg or TIPs. The notebook creates an isolated Python 3.10/Torch CUDA/Mamba environment and pins upstream code versions. CUDA/Mamba installation can still fail as Colab images change; retain the log rather than replacing the model with a stub.
-3. Export **Scan only** from CBCTer and upload its native v2 `.cbct.zip` to the notebook. This explicitly sends the chosen scan to the user's Google runtime; the CBCTer viewer does not upload it automatically.
+3. Export **Scan only** from CBCTer and upload its native compact `.cbct.zip` to the notebook. This explicitly sends the chosen scan to the user's Google runtime; the CBCTer viewer does not upload it automatically.
 4. Download `.cbct.zip` for complete streamed viewing or `.cbcter.zip` for **Review teeth → Import model result** on the matching full native grid.
 5. Select a stable tooth instance, inspect all planes, correct numbering/outlines and explicitly accept reviewed proposals. Export **Scan + analysis** to keep the original prediction, model fingerprint and corrections.
 

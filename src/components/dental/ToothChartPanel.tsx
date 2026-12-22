@@ -143,7 +143,7 @@ export function ToothChartPanel({
   );
 
   return (
-    <div className="space-y-3 text-xs text-slate-300">
+    <div className="space-y-2 text-xs text-slate-300">
       <div className="flex items-center justify-between gap-2">
         <div className="text-[11px] text-slate-500">
           {findings.length || selectedFdi != null
@@ -187,7 +187,7 @@ export function ToothChartPanel({
       </div>
 
       {selectedFdi == null ? null : (
-        <div className="space-y-2.5 rounded border border-slate-700 bg-slate-950/80 p-2.5">
+        <div className="space-y-2 rounded border border-slate-700 bg-slate-950/80 p-2">
           <div className="flex items-baseline justify-between gap-2">
             <div className="min-w-0">
               <div className="text-sm font-semibold text-slate-100">

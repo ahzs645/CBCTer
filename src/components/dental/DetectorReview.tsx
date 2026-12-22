@@ -31,10 +31,10 @@ export function DetectorReview({
   const count = sizes?.filter((v) => v >= minimum).length ?? 0;
   return (
     <details
-      className="rounded-lg border border-slate-700 bg-slate-950/50 p-2 text-xs"
+      className="border-t border-slate-800 text-xs"
       open={status || first ? true : undefined}
     >
-      <summary className="cursor-pointer py-2.5 font-medium text-sky-200">
+      <summary className="touch-target cursor-pointer py-1.5 font-medium text-sky-200">
         {t('detector.title')}
       </summary>
       <div className="space-y-2">

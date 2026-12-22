@@ -50,7 +50,9 @@ export function ExportPackageDialog({
   const dialogRef = useFocusTrap<HTMLElement>();
   const [name, setName] = useState(() => anonymousScanName(scanId));
   const [contents, setContents] = useState<ScanPackageContents>('full+half');
-  const [storage, setStorage] = useState<'classic' | 'streamable'>('classic');
+  const [storage, setStorage] = useState<'classic' | 'streamable'>(
+    'streamable',
+  );
   const [caseContents, setCaseContents] = useState<'scan' | 'case'>('scan');
   const [includePreview, setIncludePreview] = useState(true);
   const [status, setStatus] = useState<
@@ -225,12 +227,14 @@ export function ExportPackageDialog({
               setStorage(e.target.value as 'classic' | 'streamable')
             }
           >
-            <option value="classic">{t('streaming.classic')}</option>
             <option value="streamable">{t('streaming.streamable')}</option>
+            <option value="classic">{t('streaming.classic')}</option>
           </select>
         </label>
         {storage === 'streamable' ? (
-          <Hint className="mt-1" more={t('streaming.exportHint')} />
+          <Hint className="mt-1" more={t('streaming.exportHint')}>
+            {t('streaming.exportSummary')}
+          </Hint>
         ) : (
           <div className="mt-3 space-y-1.5">
             {option(

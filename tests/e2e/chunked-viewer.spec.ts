@@ -80,7 +80,7 @@ test.afterAll(async () => {
   }
 });
 
-test('exports v2 in a worker, pages native slices, adjusts contrast and explicitly loads advanced tools', async ({
+test('exports the compact format in a worker, pages native slices, adjusts contrast and explicitly loads advanced tools', async ({
   page,
 }, info) => {
   const errors: string[] = [];

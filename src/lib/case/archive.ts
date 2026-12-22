@@ -465,6 +465,7 @@ export function layerReader(reader: ChunkedReader, layer: CaseLayer) {
       highBit: 15,
       paddingValue: null,
       calibration: { divisor: 1, slope: 1, intercept: 0 },
+      filter: 'x-delta-byte-shuffle',
       chunks: layer.chunks,
       sha256: '',
     },
