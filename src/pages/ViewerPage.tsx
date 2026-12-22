@@ -57,11 +57,8 @@ import ProgressiveViewerPage, {
 } from './ProgressiveViewerPage';
 import {
   ArrowLeft,
-  Box,
   Camera,
   FileArchive,
-  Maximize2,
-  Minimize2,
   FileText,
   Layers,
   Layers3,
@@ -111,7 +108,7 @@ import {
   type AxisViewportPaneId,
   type CompletedSliceMeasurement,
   type SliceMeasurementShape,
-  ViewportFrame,
+  PaneSizeButton,
   VolumeViewport3D,
   type VolumeViewport3DHandle,
 } from '../viewer';
@@ -5250,36 +5247,20 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   );
 
   const frame3D = (
-    <ViewportFrame
-      title={
-        <span className="inline-flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-slate-400" aria-hidden="true" />
-          3D
-        </span>
-      }
-      actions={
-        !compactLayout && dentalLayout !== '3d' ? (
-          <button
-            type="button"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 bg-slate-950/70 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
-            aria-label={maximizedPane === 'extra' ? viewLabels.restore : viewLabels.maximize}
-            title={maximizedPane === 'extra' ? viewLabels.restore : viewLabels.maximize}
-            onClick={() => toggleMaximize('extra')}
-          >
-            {maximizedPane === 'extra' ? (
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
-        ) : undefined
-      }
-    >
       <VolumeViewport3D
         ref={viewport3DRef}
         volume={isolated3D}
         onDownsampledChange={app.setDownsampled3D}
         labels={volume3DLabels}
+        actions={
+          !compactLayout && dentalLayout !== '3d' ? (
+            <PaneSizeButton
+              maximized={maximizedPane === 'extra'}
+              labels={viewLabels}
+              onToggle={() => toggleMaximize('extra')}
+            />
+          ) : undefined
+        }
         surfaces={surfacePreviews.map((surface) => {
           const owner = studyState.surfaces.find(
             (s) => s.id === surface.id,
@@ -5301,7 +5282,6 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         })}
         cropBounds={studyState.cropBounds}
       />
-    </ViewportFrame>
   );
 
   const renderAxisGrid = (compact: boolean) => (
@@ -5517,10 +5497,33 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   return (
     <main className="relative flex h-[100dvh] flex-col overflow-hidden bg-slate-950 text-slate-100">
       <MobileTopBar
-        scanLabel={
+        scanLabel={scanLabel}
+        badge={
           app.volume.meta.packageLevel === 'half'
-            ? `${scanLabel} · ${t('dental.package.levelBadgeHalf')}`
-            : scanLabel
+            ? t('dental.package.levelBadgeHalf')
+            : undefined
+        }
+        actions={
+          <>
+            <Button
+              variant="quiet"
+              size="sm"
+              className="touch-target shrink-0 text-sky-200"
+              pressed={reviewOpen}
+              onClick={() => setReviewOpen((v) => !v)}
+            >
+              {reviewLabel}
+            </Button>
+            <Button
+              variant="quiet"
+              size="sm"
+              className="touch-target shrink-0 text-sky-200"
+              disabled={savingCase}
+              onClick={() => void saveLocalProject()}
+            >
+              {saveCaseLabel}
+            </Button>
+          </>
         }
         view={mobileView}
         onViewChange={(view) => {
@@ -5532,40 +5535,20 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           app.setSelectedAxis(view);
         }}
       />
-      <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-2">
-        <Button
-          variant="quiet"
-          size="sm"
-          className="my-1 text-sky-200"
-          pressed={reviewOpen}
-          onClick={() => setReviewOpen((v) => !v)}
+      {caseStatus ? (
+        <p
+          role="status"
+          className="shrink-0 break-words border-b border-slate-800 px-3 py-1 text-xs text-slate-300"
         >
-          {reviewLabel}
-        </Button>
-        <Button
-          variant="quiet"
-          size="sm"
-          className="my-1 shrink-0 text-sky-200"
-          disabled={savingCase}
-          onClick={() => void saveLocalProject()}
-        >
-          {saveCaseLabel}
-        </Button>
-        {caseStatus && (
-          <span
-            role="status"
-            className="min-w-0 break-words text-xs text-slate-300"
-          >
-            {caseStatus}
-          </span>
-        )}
-      </div>
+          {caseStatus}
+        </p>
+      ) : null}
       {manualToothBanner}
       <div className="relative min-h-0 flex-1 bg-black">
         {mobile3D ? frame3D : renderAxisGrid(true)}
 
         {!mobile3D && activeToolDefinition && studyState.activeTool !== 'crosshair' ? (
-          <div className="pointer-events-none absolute inset-x-0 top-12 z-30 flex justify-center px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-9 z-30 flex justify-center px-3">
             <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-sky-500/60 bg-slate-950/90 py-1 pl-3 pr-1 text-xs text-sky-100 shadow-lg">
               <activeToolDefinition.icon className="h-4 w-4" aria-hidden="true" />
               <span>

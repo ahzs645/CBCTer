@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { SliceImage, Vec3, ViewerSlices, VolumeCursor } from '../../types';
 import { VolumeAxis } from '../../types';
@@ -8,6 +8,7 @@ import { defaultAxisViewportLabels, type AxisViewportLabels } from '../labels';
 import { defaultViewerTheme, type ViewerTheme } from '../theme';
 import { SliceCanvas } from './SliceCanvas';
 import { SliceCanvasFit } from './SliceCanvas.constants';
+import { PaneSizeButton } from './PaneSizeButton';
 import { ViewportFrame } from './ViewportFrame';
 import type {
   CompletedSliceMeasurement,
@@ -290,7 +291,8 @@ function AxisViewportPane({
 }: AxisViewportPaneProps) {
   const subtitleLabelClass =
     'inline-flex items-center gap-1.5 text-[11px] text-slate-400';
-  const titleClass = 'font-semibold';
+  // A single pane without its own selector sits under tabs that name it.
+  const titleClass = compact && !axisSelector ? 'sr-only' : 'font-semibold';
 
   return (
     <ViewportFrame
@@ -318,19 +320,11 @@ function AxisViewportPane({
           <>
             {axisSelector}
             {onToggleMaximize ? (
-              <button
-                type="button"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 bg-slate-950/70 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
-                aria-label={maximized ? maximizeLabels.restore : maximizeLabels.maximize}
-                title={maximized ? maximizeLabels.restore : maximizeLabels.maximize}
-                onClick={onToggleMaximize}
-              >
-                {maximized ? (
-                  <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-              </button>
+              <PaneSizeButton
+                maximized={maximized}
+                labels={maximizeLabels}
+                onToggle={onToggleMaximize}
+              />
             ) : null}
           </>
         ) : undefined
@@ -597,7 +591,7 @@ export function AxisViewportGrid({
     );
   }
 
-  if (maximizedPane) {
+  if (maximizedPane && layout !== 'quad') {
     return (
       <div className={cn('grid min-h-0 min-w-0 grid-cols-1 bg-slate-800', className)}>
         {maximizedPane === 'extra' ? extraPane : renderPane(maximizedPane, false)}
@@ -606,21 +600,35 @@ export function AxisViewportGrid({
   }
 
   if (layout === 'quad') {
+    const shows = (pane: AxisViewportPaneId) =>
+      !maximizedPane || maximizedPane === pane;
     return (
       <div
         className={cn(
-          'grid min-h-0 min-w-0 grid-cols-2 grid-rows-2 gap-px bg-slate-800',
+          'relative grid min-h-0 min-w-0 gap-px bg-slate-800',
+          maximizedPane ? 'grid-cols-1' : 'grid-cols-2 grid-rows-2',
           className,
         )}
       >
-        {renderPane(VolumeAxis.Axial, false)}
+        {shows(VolumeAxis.Axial) ? renderPane(VolumeAxis.Axial, false) : null}
+        {/* The 3D pane stays mounted behind a full-size slice, so its angle
+            and settings are still there afterwards. */}
         {extraPane ? (
-          <div className="min-h-0 min-w-0">{extraPane}</div>
-        ) : (
-          renderPane(VolumeAxis.Coronal, false)
-        )}
-        {extraPane ? renderPane(VolumeAxis.Coronal, false) : null}
-        {renderPane(VolumeAxis.Sagittal, false)}
+          <div
+            className={cn(
+              'min-h-0 min-w-0',
+              !shows('extra') && 'invisible absolute inset-0',
+            )}
+          >
+            {extraPane}
+          </div>
+        ) : null}
+        {shows(VolumeAxis.Coronal)
+          ? renderPane(VolumeAxis.Coronal, false)
+          : null}
+        {shows(VolumeAxis.Sagittal)
+          ? renderPane(VolumeAxis.Sagittal, false)
+          : null}
       </div>
     );
   }

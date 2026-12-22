@@ -410,7 +410,7 @@ export function SliceCanvas({
         {label ? (
           <Badge
             variant={BadgeVariant.Overlay}
-            className="pointer-events-none absolute left-3 top-12"
+            className="pointer-events-none absolute left-2.5 top-9"
           >
             {label}
           </Badge>

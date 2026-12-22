@@ -146,7 +146,9 @@ export function ToothChartPanel({
     <div className="space-y-3 text-xs text-slate-300">
       <div className="flex items-center justify-between gap-2">
         <div className="text-[11px] text-slate-500">
-          {t('dental.chart.summary', { count: findings.length })}
+          {findings.length || selectedFdi != null
+            ? t('dental.chart.summary', { count: findings.length })
+            : t('dental.chart.selectTooth')}
         </div>
         <div
           className="inline-flex rounded border border-slate-700 p-0.5"
@@ -184,11 +186,7 @@ export function ToothChartPanel({
         </div>
       </div>
 
-      {selectedFdi == null ? (
-        <p className="rounded border border-dashed border-slate-700 px-2.5 py-2 text-slate-500">
-          {t('dental.chart.selectTooth')}
-        </p>
-      ) : (
+      {selectedFdi == null ? null : (
         <div className="space-y-2.5 rounded border border-slate-700 bg-slate-950/80 p-2.5">
           <div className="flex items-baseline justify-between gap-2">
             <div className="min-w-0">

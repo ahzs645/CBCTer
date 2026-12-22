@@ -167,7 +167,12 @@ import {
   type VolumeCursor,
 } from '../types';
 import { cn } from '../utils/cn';
-import { AxisViewportGrid, VolumeViewport3D } from '../viewer';
+import {
+  AxisViewportGrid,
+  PaneSizeButton,
+  VolumeViewport3D,
+  type AxisViewportPaneId,
+} from '../viewer';
 import {
   planeRegion,
   renderNativePlane,
@@ -468,6 +473,14 @@ export default function ProgressiveViewerPage({
   const [invert, setInvert] = useState(savedView?.invert ?? false);
   const [tool, setTool] = useState<StudyTool>('crosshair');
   const [layout, setLayout] = useState<DentalLayout>('quad');
+  const [maximizedPane, setMaximizedPane] = useState<AxisViewportPaneId | null>(
+    null,
+  );
+  const shownPane = layout === '3d' ? 'extra' : maximizedPane;
+  const togglePane = (pane: AxisViewportPaneId) => {
+    setMaximizedPane(shownPane === pane ? null : pane);
+    if (layout === '3d') setLayout('quad');
+  };
   const [sidebar, setSidebar] = useState(true);
   const [sheet, setSheet] = useState<MobileSheet | null>(null);
   const [mobile3D, setMobile3D] = useState(false);
@@ -1305,6 +1318,7 @@ export default function ProgressiveViewerPage({
       else if (key === '+' || key === '=') setZoom((z) => z * 1.25);
       else if (key === '-' || key === '_') setZoom((z) => z / 1.25);
       else if (key === '0') setZoom(1);
+      else if ((key === 'f' || key === 'F') && !compact) togglePane(axis);
       else if (key === ']') stepTooth(1);
       else if (key === '[') stepTooth(-1);
       else return;
@@ -2295,6 +2309,14 @@ export default function ProgressiveViewerPage({
     return out;
   })();
 
+  const paneLabels = {
+    maximize: t('dental.views.maximize'),
+    restore: t('dental.views.restore'),
+    previous: t('dental.views.previousSlice'),
+    next: t('dental.views.nextSlice'),
+    slice: t('dental.views.slice'),
+  };
+
   const frame3D = (
     <div className="relative flex h-full flex-col">
       {iso3D ? (
@@ -2323,7 +2345,15 @@ export default function ProgressiveViewerPage({
             teeth.length && !iso3D ? () => setWantTeeth3D(true) : undefined
           }
           labels={volume3DLabels}
-          flushTop
+          actions={
+            compact ? undefined : (
+              <PaneSizeButton
+                maximized={shownPane === 'extra'}
+                labels={paneLabels}
+                onToggle={() => togglePane('extra')}
+              />
+            )
+          }
         />
       </ErrorBoundary>
     </div>
@@ -2384,8 +2414,10 @@ export default function ProgressiveViewerPage({
         ])
       }
       layout={layout === 'focus' ? 'focus' : 'quad'}
-      maximizedPane={layout === '3d' ? 'extra' : null}
       extraPane={frame3D}
+      maximizedPane={shownPane}
+      onToggleMaximize={togglePane}
+      maximizeLabels={paneLabels}
     />
   );
 
@@ -3167,7 +3199,10 @@ export default function ProgressiveViewerPage({
           onPresetChange={applyPreset}
           onInvertChange={setInvert}
           onZoomChange={setZoom}
-          onLayoutChange={setLayout}
+          onLayoutChange={(next) => {
+            setMaximizedPane(null);
+            setLayout(next);
+          }}
           onReport={openReport}
           onClose={fullLoading ? undefined : app.resetViewer}
           onSidebarVisibleChange={setSidebar}
@@ -3227,7 +3262,7 @@ export default function ProgressiveViewerPage({
         {mobile3D ? frame3D : grid(true)}
         <div
           className={cn(
-            'pointer-events-none absolute left-2 top-[4.25rem] z-20 flex flex-wrap gap-1',
+            'pointer-events-none absolute right-2 top-1.5 z-20 flex flex-wrap justify-end gap-1',
             mobile3D && 'hidden',
           )}
         >
@@ -3241,7 +3276,7 @@ export default function ProgressiveViewerPage({
           ) : null}
         </div>
         {tool !== 'crosshair' ? (
-          <div className="pointer-events-none absolute inset-x-0 top-12 z-30 flex justify-center px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-9 z-30 flex justify-center px-3">
             <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-sky-500/60 bg-slate-950/90 py-1 pl-3 pr-1 text-xs text-sky-100 shadow-lg">
               <span>{toolHint}</span>
               <button

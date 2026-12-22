@@ -178,7 +178,6 @@ export default function ImportPage({ app }: ImportPageProps) {
 
   return (
     <main className="min-h-screen overflow-y-auto bg-slate-950 text-slate-100">
-      <LanguageSelect />
       {dragging ? (
         <div
           className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-slate-950/85 text-lg font-medium text-sky-100"
@@ -187,14 +186,22 @@ export default function ImportPage({ app }: ImportPageProps) {
           {t('importPage.dropHere')}
         </div>
       ) : null}
-      <div className="mx-auto flex min-h-screen max-w-3xl items-start justify-center px-4 py-8">
+      <div className="mx-auto flex min-h-screen max-w-3xl items-start justify-center px-3 py-3 md:px-4 md:py-8">
         <div className="w-full space-y-3">
-          <section className="rounded border border-slate-800 bg-slate-950/80 p-5">
-            <div className="flex flex-col-reverse gap-4 md:flex-row md:items-stretch md:justify-between md:gap-6">
+          <section className="rounded border border-slate-800 bg-slate-950/80 p-4 md:p-5">
+            <div className="flex md:items-stretch md:justify-between md:gap-6">
               <div className="min-w-0 flex-1">
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-50">
-                  {t('importPage.title')}
-                </h1>
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src={logoUrl}
+                    alt=""
+                    className="h-9 w-9 select-none object-contain md:hidden"
+                  />
+                  <h1 className="flex-1 text-2xl font-semibold tracking-tight text-slate-50">
+                    {t('importPage.title')}
+                  </h1>
+                  <LanguageSelect floating={false} />
+                </div>
                 <p className="mt-2 max-w-2xl text-sm text-slate-400">
                   {t('importPage.description')}
                 </p>
@@ -242,7 +249,7 @@ export default function ImportPage({ app }: ImportPageProps) {
                   ) : null}
                 </div>
                 <form
-                  className="mt-2 flex max-w-2xl flex-col gap-2 sm:flex-row"
+                  className="mt-2 flex max-w-2xl gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const url = remoteUrl.trim();
@@ -267,11 +274,11 @@ export default function ImportPage({ app }: ImportPageProps) {
                   </Button>
                 </form>
               </div>
-              <div className="mx-auto flex w-24 shrink-0 justify-center md:mx-0 md:w-36 md:self-stretch md:p-4 lg:w-40">
+              <div className="hidden w-36 shrink-0 justify-center self-stretch p-4 md:flex lg:w-40">
                 <img
                   src={logoUrl}
                   alt={t('importPage.logoAlt')}
-                  className="h-full w-full select-none object-contain opacity-95 md:object-right"
+                  className="h-full w-full select-none object-contain object-right opacity-95"
                 />
               </div>
             </div>

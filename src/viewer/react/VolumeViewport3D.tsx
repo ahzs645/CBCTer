@@ -17,6 +17,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import {
   createThreePreview,
@@ -83,8 +84,8 @@ interface VolumeViewport3DProps {
   teeth?: ToothLabels | null;
   /** Called when tooth colours are switched on, so they can be read then. */
   onWantTeeth?: () => void;
-  /** Place the controls at the top edge (no pane header drawn over it). */
-  flushTop?: boolean;
+  /** Controls for the top right corner, on the line of the toolbar. */
+  actions?: ReactNode;
 }
 
 export interface VolumeViewport3DHandle {
@@ -115,7 +116,7 @@ export const VolumeViewport3D = memo(
         cropBounds,
         teeth = null,
         onWantTeeth,
-        flushTop = false,
+        actions,
       },
       ref,
     ) {
@@ -366,14 +367,11 @@ export const VolumeViewport3D = memo(
             Crop {cropBounds.min.join(',')} to {cropBounds.max.join(',')}
           </div>
         ) : null}
-        <div
-          className={cn(
-            'pointer-events-auto absolute left-2 flex flex-col gap-1.5',
-            flushTop ? 'top-2' : 'top-14',
-          )}
-        >
+        {/* One toolbar: it wraps in a narrow pane, `actions` stay top right. */}
+        <div className="absolute inset-x-1.5 top-1.5 flex items-start gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 *:pointer-events-auto">
           <div
-            className="flex flex-wrap items-center gap-0.5 self-start rounded-lg bg-slate-950/70 p-1 ring-1 ring-white/10"
+            className="flex items-center gap-0.5 rounded-lg bg-slate-950/70 p-0.5 ring-1 ring-white/10"
             role="group"
             aria-label={labels.viewFrom}
           >
@@ -397,7 +395,7 @@ export const VolumeViewport3D = memo(
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex items-center gap-1">
             <Button
               variant="overlay"
               size="sm"
@@ -513,6 +511,8 @@ export const VolumeViewport3D = memo(
               </div>
             </div>
           ) : null}
+        </div>
+        {actions}
         </div>
         {notice ? (
           <div

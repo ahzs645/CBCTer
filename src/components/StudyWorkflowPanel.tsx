@@ -265,9 +265,9 @@ export function StudyWorkflowPanel({
   return (
     <section className="min-w-0 border-b border-slate-800 p-2.5">
       <div
-        className="grid gap-1"
+        className="grid gap-0.5"
         style={{
-          gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${tabs.length}, minmax(min-content, 1fr))`,
         }}
       >
         {tabs.map((item) => {

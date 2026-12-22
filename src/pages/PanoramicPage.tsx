@@ -280,7 +280,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
 
   return (
     <main className="flex h-[100dvh] flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-4 py-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-3 py-1.5">
         <div className="flex items-center gap-2.5">
           <ScanLine className="h-5 w-5 text-sky-400" aria-hidden="true" />
           <h1 className="text-base font-semibold tracking-tight text-slate-50">
@@ -289,6 +289,12 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
           <Hint more={t('panoramic.subtitle')} />
         </div>
         <div className="flex items-center gap-2">
+          {result ? (
+            <Button variant="ghost" onClick={exportPng}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              PNG
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => navigate(APP_ROUTES.viewer)}>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             {t('panoramic.backToViewer')}
@@ -300,19 +306,11 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
           keep the arch editor and settings side by side below it. */}
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:overflow-hidden">
         <section className="flex shrink-0 flex-col gap-1.5 bg-slate-950 p-3" aria-label={t('panoramic.output')}>
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>{result ? null : t('panoramic.outputEmpty')}</span>
-              {result ? (
-                <button
-                  type="button"
-                  onClick={exportPng}
-                  className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  PNG
-                </button>
-              ) : null}
-            </div>
+            {result ? null : (
+              <p className="text-[11px] text-slate-400">
+                {t('panoramic.outputEmpty')}
+              </p>
+            )}
             <div className="overflow-x-auto rounded bg-black">
               <canvas
                 ref={outputRef}
@@ -361,7 +359,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
             className="shrink-0 border-t border-slate-800 p-3 lg:w-72 lg:overflow-y-auto lg:border-l lg:border-t-0"
             open
           >
-            <summary className="cursor-pointer py-3 text-sm text-slate-200">
+            <summary className="cursor-pointer pb-2 text-sm text-slate-200">
               {t('panoramic.cross.title')}
             </summary>
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
@@ -400,11 +398,10 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
                 onChange={setAngleDeg}
               />
             </div>
-            <Hint className="my-2" more={t('panoramic.cross.info')} />
             <canvas
               ref={crossRef}
               data-testid="tooth-cross-section"
-              className="mx-auto max-h-48 max-w-full bg-black"
+              className="mx-auto my-2 max-h-48 max-w-full bg-black"
               style={
                 cross
                   ? {
@@ -417,8 +414,9 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
                   : {}
               }
             />
+            <div className="flex items-center gap-2">
             <button
-              className="min-h-11 rounded border border-slate-700 px-3 text-sm"
+              className="touch-target min-h-9 rounded border border-slate-700 px-3 text-sm"
               onClick={() => {
                 if (!crossRef.current) return;
                 const a = document.createElement('a');
@@ -429,6 +427,8 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
             >
               {t('panoramic.cross.save')}
             </button>
+            <Hint more={t('panoramic.cross.info')} />
+            </div>
           </details>
           </div>
         </section>

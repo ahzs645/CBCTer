@@ -35,10 +35,16 @@ export function MobileTopBar({
   scanLabel,
   view,
   onViewChange,
+  actions,
+  badge,
 }: {
   scanLabel: string;
   view: MobileView;
   onViewChange: (view: MobileView) => void;
+  /** Short note after the scan name; stays readable when the name is cut. */
+  badge?: string;
+  /** Buttons that share the line with the scan name. */
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const views: Array<{ id: MobileView; label: string }> = [
@@ -49,8 +55,16 @@ export function MobileTopBar({
   ];
   return (
     <header className="shrink-0 border-b border-slate-800 bg-slate-950 px-2 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
-      <div className="truncate px-1 pb-1 text-xs font-medium text-slate-300" title={scanLabel}>
-        {scanLabel}
+      <div className="flex items-center gap-1 pb-1">
+        <div className="flex min-w-0 flex-1 gap-1 whitespace-nowrap px-1 text-xs font-medium text-slate-300">
+          <span className="truncate" title={scanLabel}>
+            {scanLabel}
+          </span>
+          {badge ? (
+            <span className="shrink-0 text-slate-400">{`· ${badge}`}</span>
+          ) : null}
+        </div>
+        {actions}
       </div>
       <div className="grid grid-cols-4 gap-1" role="tablist">
         {views.map((item) => {
@@ -266,10 +280,10 @@ export function BottomSheet({
         onPointerUp={onDragEnd}
         onPointerCancel={onDragEnd}
       >
-        <div className="flex justify-center pb-1 pt-2">
+        <div className="flex justify-center pt-1.5">
           <span className="h-1 w-10 rounded-full bg-slate-600" aria-hidden="true" />
         </div>
-        <div className="flex items-center justify-between px-3 pb-2">
+        <div className="flex items-center justify-between pb-1 pl-3 pr-1.5">
           <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
           <Button
             variant="quiet"

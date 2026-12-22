@@ -1,3 +1,4 @@
+import { cn } from '../../utils/cn';
 import { DetectorReview, type DetectorControls } from './DetectorReview';
 import { OutlineComparison, type CompareControls } from './OutlineComparison';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -194,9 +195,15 @@ export function ToothReviewPanel(p: Props) {
     >
       {!p.comparison.pair && (
         <>
-          <div className="flex items-center justify-between gap-2">
+          <div
+            className={cn(
+              'flex items-center justify-between gap-2',
+              p.docked && !teeth.length && 'sr-only',
+            )}
+          >
             <div>
-              <h2 className="font-semibold">
+              {/* Docked, the tab above already names the panel. */}
+              <h2 className={p.docked ? 'sr-only' : 'font-semibold'}>
                 {teeth.length ? t('dental.review.title') : t('detector.find')}
               </h2>
               {teeth.length ? (

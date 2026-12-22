@@ -31,6 +31,7 @@ export {
   VolumeViewport3D,
   type VolumeViewport3DHandle,
 } from './react/VolumeViewport3D';
+export { PaneSizeButton } from './react/PaneSizeButton';
 export { ViewportFrame } from './react/ViewportFrame';
 export {
   MeasurementOverlay,

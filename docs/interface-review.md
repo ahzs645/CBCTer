@@ -563,6 +563,10 @@ refuse to open this 512³ case fully, on purpose, because of memory.
   the layout and contrast menus in the toolbar, saving at the bottom.
 - The full editor's side panel shows one tab at a time; automatic tools,
   contrast and scan details are folded.
+- A pane has one line on top: name and direction for a slice, the toolbar for
+  3D, with the full-size button (`PaneSizeButton`) at its right end. Enlarging
+  a slice keeps the 3D angle.
+- On phones the full editor's buttons share the line with the scan name.
 
 ### Still open
 

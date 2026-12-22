@@ -25,8 +25,8 @@ const VARIANT_CLASSES = {
 } as const;
 
 const SIZE_CLASSES = {
-  md: 'py-1.5 pl-2.5 pr-8 text-sm',
-  sm: 'py-1 pl-2 pr-7 text-xs',
+  md: 'py-1.5 pl-2.5 pr-2 text-sm',
+  sm: 'py-1 pl-2 pr-1.5 text-xs',
 } as const;
 
 interface SelectProps {
