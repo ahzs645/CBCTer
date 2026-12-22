@@ -39,10 +39,26 @@ export function buildAxialMip(
   }
   for (let i = 0; i < sliceStride; i += 1) {
     const v = data[i];
+    // Columns wholly outside the scanned cylinder hold only the filler value.
+    if (v === -32768) continue;
     if (v < min) min = v;
     if (v > max) max = v;
   }
+  if (min > max) min = max = 0;
   return { data, width, height, min, max };
+}
+
+/**
+ * Level above which a pixel counts as tooth or dense bone. It is taken from the
+ * brightest pixels rather than the single extremes, so neither one speck of
+ * metal nor the noise at the edge of a small scan moves it.
+ */
+function denseThreshold(mip: AxialMip): number {
+  const values = mip.data.filter((v) => v !== -32768).sort();
+  if (!values.length) return Infinity;
+  const at = (q: number) => values[Math.floor(q * (values.length - 1))];
+  const low = at(0.05);
+  return Math.max(low + 0.55 * (at(0.995) - low), at(0.75));
 }
 
 /** Solve a 3x3 linear system by Gaussian elimination; null if singular. */
@@ -82,7 +98,7 @@ export function autoFitArch(
 ): ArchCurve {
   const mip = buildAxialMip(voxels, dimensions, zMin, zMax);
   const { width, height } = mip;
-  const threshold = mip.min + 0.55 * (mip.max - mip.min);
+  const threshold = denseThreshold(mip);
 
   // Intensity-weighted normal-equation accumulators for y = a x^2 + b x + c.
   let s0 = 0;

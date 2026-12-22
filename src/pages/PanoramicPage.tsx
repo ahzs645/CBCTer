@@ -22,7 +22,10 @@ import {
   WINDOW_MIN,
 } from '../constants';
 import { useTranslation } from '../i18n';
+import type { Vec3 } from '../types';
 import { autoFitArch } from '../lib/panoramic/archFit';
+import { archFromTeeth } from '../lib/panoramic/archFromTeeth';
+import { panoramaWindow } from '../lib/panoramic/autoWindow';
 import { reformatPanorama } from '../lib/panoramic/reformatPanorama';
 import {
   DEFAULT_PANORAMIC_OPTIONS,
@@ -45,16 +48,56 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
   const saved = app.caseWorkspace?.state.dentalArch;
   const depth = volume?.meta.dimensions[2] ?? 1;
   const initialWL = volume?.meta.initialWindowLevel;
-  const initialZMin = Math.floor(depth * 0.25);
-  const initialZMax = Math.floor(depth * 0.75);
+  // Start from the outlined teeth when there are any, else the grey values.
+  const [first] = useState(() => {
+    const teeth = (app.caseWorkspace?.state.toothInstances ?? []).filter(
+      (tooth) => tooth.review !== 'rejected',
+    );
+    let zMin = Math.floor(depth * 0.25);
+    let zMax = Math.floor(depth * 0.75);
+    if (!volume) return { zMin, zMax, curve: { controlPoints: [] }, grey: null };
+    const { spacing, dimensions, patientAxes } = volume.meta;
+    const fitted = archFromTeeth(
+      teeth.map(
+        (tooth) => tooth.centroid.map((v, a) => v * spacing[a]) as Vec3,
+      ),
+      spacing,
+      (patientAxes?.anterior[1] ?? -1) > 0 ? 1 : -1,
+    );
+    if (fitted) {
+      const margin = 14 / spacing[2];
+      zMin = Math.max(
+        0,
+        Math.round(Math.min(...teeth.map((t) => t.bounds.min[2])) - margin),
+      );
+      zMax = Math.min(
+        depth - 1,
+        Math.round(Math.max(...teeth.map((t) => t.bounds.max[2])) + margin),
+      );
+    }
+    const curve =
+      fitted ?? autoFitArch(volume.voxels, dimensions, zMin, zMax);
+    const { depthMm, projection } = DEFAULT_PANORAMIC_OPTIONS;
+    return {
+      zMin,
+      zMax,
+      curve,
+      grey: panoramaWindow(volume.voxels, dimensions, spacing, curve, {
+        zMin,
+        zMax,
+        depthMm,
+        projection,
+      }),
+    };
+  });
 
-  const [zMin, setZMin] = useState(saved?.options.zMin ?? initialZMin);
-  const [zMax, setZMax] = useState(saved?.options.zMax ?? initialZMax);
+  const [zMin, setZMin] = useState(saved?.options.zMin ?? first.zMin);
+  const [zMax, setZMax] = useState(saved?.options.zMax ?? first.zMax);
   const [window, setWindow] = useState(
-    saved?.options.window ?? initialWL?.window ?? 3200,
+    saved?.options.window ?? first.grey?.window ?? initialWL?.window ?? 3200,
   );
   const [level, setLevel] = useState(
-    saved?.options.level ?? initialWL?.level ?? 1600,
+    saved?.options.level ?? first.grey?.level ?? initialWL?.level ?? 1600,
   );
   const [depthMm, setDepthMm] = useState(
     saved?.options.depthMm ?? DEFAULT_PANORAMIC_OPTIONS.depthMm,
@@ -63,16 +106,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
     saved?.options.projection ?? DEFAULT_PANORAMIC_OPTIONS.projection,
   );
   const [curve, setCurve] = useState<ArchCurve>(
-    () =>
-      saved?.curve ??
-      (volume
-        ? autoFitArch(
-            volume.voxels,
-            volume.meta.dimensions,
-            initialZMin,
-            initialZMax,
-          )
-        : { controlPoints: [] }),
+    saved?.curve ?? first.curve,
   );
   const [result, setResult] = useState<PanoramicResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,7 +133,13 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
               app.cursor?.y ?? 0,
               app.cursor?.z ?? 0,
             ],
-            { widthMm, angleDeg, window, level },
+            // The section is a plain slice, so it uses the scan's own window.
+            {
+              widthMm,
+              angleDeg,
+              window: initialWL?.window ?? window,
+              level: initialWL?.level ?? level,
+            },
           )
         : null,
     [
@@ -109,6 +149,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
       app.cursor,
       widthMm,
       angleDeg,
+      initialWL,
       window,
       level,
     ],
@@ -164,6 +205,13 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
     setCaseWorkspace,
   ]);
 
+  // Show a panorama straight away; the settings then refine it.
+  const generateRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const timer = setTimeout(() => generateRef.current());
+    return () => clearTimeout(timer);
+  }, []);
+
   if (!volume) return null;
 
   const autoFit = () => {
@@ -212,6 +260,9 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
     }
   };
 
+  // eslint-disable-next-line react-hooks/refs -- only read by the timer above
+  generateRef.current = () => void generate();
+
   const exportPng = () => {
     const canvas = outputRef.current;
     if (!canvas || !result) return;
@@ -246,11 +297,54 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
         </div>
       </header>
 
-      {/* Phones scroll the whole page (arch editor, then controls); large
-          screens keep the side-by-side, non-scrolling layout. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:flex-row lg:overflow-hidden">
+      {/* The panorama comes first. Phones scroll the whole page; large screens
+          keep the arch editor and settings side by side below it. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:overflow-hidden">
+        <section className="flex shrink-0 flex-col gap-1.5 bg-slate-950 p-3" aria-label={t('panoramic.output')}>
+            <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-slate-500">
+              <span>{t('panoramic.output')}</span>
+              {result ? (
+                <button
+                  type="button"
+                  onClick={exportPng}
+                  className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  PNG
+                </button>
+              ) : null}
+            </div>
+            <div className="overflow-x-auto rounded bg-black">
+              <canvas
+                ref={outputRef}
+                data-testid="panorama-output"
+                className="mx-auto block h-[34dvh] min-h-44 max-w-none lg:h-[34dvh]"
+                style={{
+                  imageRendering: 'auto',
+                  aspectRatio: result
+                    ? `${result.width * result.mmPerPixelX} / ${result.height * result.mmPerPixelY}`
+                    : undefined,
+                }}
+              />
+            </div>
+            {result ? (
+              <p className="text-[11px] text-slate-500">
+                {t('panoramic.calibration', {
+                  width: result.width,
+                  height: result.height,
+                  mmx: result.mmPerPixelX.toFixed(2),
+                  mmy: result.mmPerPixelY.toFixed(2),
+                })}
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                {t('panoramic.outputEmpty')}
+              </p>
+            )}
+          </section>
+      <div className="flex shrink-0 flex-col gap-px lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         {/* Arch editor */}
-        <section className="flex min-h-[62dvh] min-w-0 shrink-0 flex-col bg-slate-950 lg:min-h-0 lg:flex-1 lg:shrink">
+        <section className="flex min-w-0 shrink-0 flex-col bg-slate-950 lg:min-h-0 lg:flex-1 lg:shrink">
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
             <span>{t('panoramic.archSection')}</span>
             <span>
@@ -259,25 +353,24 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
               })}
             </span>
           </div>
+          <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
           <div className="relative m-3 h-[42dvh] min-h-[280px] shrink-0 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
             <ArchEditor
               volume={volume}
               zMin={zMin}
               zMax={zMax}
-              window={window}
-              level={level}
               curve={curve}
               onChange={setCurve}
             />
           </div>
           <details
-            className="max-h-[50dvh] shrink-0 overflow-y-auto border-t border-slate-800 p-3"
+            className="shrink-0 border-t border-slate-800 p-3 lg:w-72 lg:overflow-y-auto lg:border-l lg:border-t-0"
             open
           >
             <summary className="min-h-11 cursor-pointer py-2 text-sm text-slate-200">
               Tooth-centred cross-section
             </summary>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
               <label className="text-xs">
                 Centre
                 <select
@@ -344,7 +437,11 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
               Save cross-section PNG
             </button>
           </details>
+          </div>
           <p className="border-t border-slate-800 px-3 py-2 text-[11px] text-slate-500">
+            {app.caseWorkspace?.state.toothInstances?.length
+              ? null
+              : `${t('panoramic.findTeethFirst')} `}
             {t('panoramic.editHint')}
           </p>
         </section>
@@ -394,7 +491,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
             <RangeField
               label={t('panoramic.level')}
               value={level}
-              min={LEVEL_MIN}
+              min={Math.min(LEVEL_MIN, (first.grey?.level ?? 0) - 1000)}
               max={LEVEL_MAX}
               onChange={setLevel}
             />
@@ -434,49 +531,8 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
               {error}
             </p>
           ) : null}
-
-          <div className="flex flex-col gap-2 rounded border border-slate-800 bg-slate-950/70 p-2.5">
-            <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.18em] text-slate-500">
-              <span>{t('panoramic.output')}</span>
-              {result ? (
-                <button
-                  type="button"
-                  onClick={exportPng}
-                  className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  PNG
-                </button>
-              ) : null}
-            </div>
-            <div className="overflow-auto rounded bg-black">
-              <canvas
-                ref={outputRef}
-                className="block h-auto w-full"
-                style={{
-                  imageRendering: 'auto',
-                  aspectRatio: result
-                    ? `${result.width * result.mmPerPixelX} / ${result.height * result.mmPerPixelY}`
-                    : undefined,
-                }}
-              />
-            </div>
-            {result ? (
-              <p className="text-[11px] text-slate-500">
-                {t('panoramic.calibration', {
-                  width: result.width,
-                  height: result.height,
-                  mmx: result.mmPerPixelX.toFixed(2),
-                  mmy: result.mmPerPixelY.toFixed(2),
-                })}
-              </p>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                {t('panoramic.outputEmpty')}
-              </p>
-            )}
-          </div>
         </aside>
+      </div>
       </div>
     </main>
   );

@@ -48,10 +48,8 @@
     "title": "Detect tooth outlines",
     "model": "Detector",
     "current": "Current · full scan",
-    "june": "June multicase · experimental",
-    "juneHint": "Load best.onnx from the June 16 multicase run. The file stays on this device. Partial scans may produce fragmented outlines.",
-    "file": "June multicase ONNX file",
-    "hint": "Runs across the loaded volume. New outlines are unnumbered and require review. Existing results are kept.",
+    "file": "Detector ONNX file",
+    "hint": "Runs across the loaded scan. New outlines need review. Existing results are kept.",
     "run": "Run detector",
     "progress": "Detecting · {{percent}}%",
     "split": "Separating regions…",
@@ -63,7 +61,13 @@
     "budget": "Estimated memory is {{size}} MiB. Use a larger device or reopen the scan without extra layers.",
     "failure": "Detection failed. The original layers are unchanged.",
     "empty": "No usable regions at these cutoffs. Check the scan coverage and intensity range.",
-    "added": "{{total}} added · unsaved"
+    "added": "{{total}} added · unsaved",
+    "fromFile": "Model file from this device",
+    "fileHint": "Choose a YOLOv8 segmentation model exported to ONNX at 512 × 512. The file stays on this device.",
+    "unknown": "This app has not tested this model. Its checksum is saved with the result.",
+    "numbers": "This model also suggests tooth numbers. Check each one.",
+    "scanWindow": "This scan's grey values are not calibrated, so the detector used the scan's own range ({{low}} to {{high}}).",
+    "find": "Find teeth"
   },
   "common": {
     "language": "Language",
@@ -309,8 +313,8 @@
     "subtitle": "Review separated tooth labels and export meshes.",
     "backToViewer": "Viewer",
     "backToImport": "Import",
-    "tabLibrary": "Sample library",
-    "tabLive": "Live (in-browser)",
+    "tabLibrary": "Teeth",
+    "tabLive": "One region",
     "live": {
       "title": "In-browser tooth segmentation",
       "description": "Runs the MONAI UNet fully client-side via onnxruntime-web over an ROI of the loaded volume. No server or upload.",
@@ -331,10 +335,9 @@
       "meshTitle": "Predicted tooth mesh"
     },
     "gen": {
-      "title": "Generate library in-browser",
-      "description": "No prebuilt library for this scan? Run the tooth model right here to separate the arch into individual teeth — no server, no Python pipeline. Adjust the region to cover the teeth, then generate.",
-      "unavailableNote": "No prebuilt library was found for this set.",
-      "needVolume": "Load a CBCT scan in the viewer first, then come back to generate a library.",
+      "title": "Find the teeth in this scan",
+      "description": "The tooth detector runs on this device and outlines each tooth, so you can view and export them one by one. It takes about one to two minutes.",
+      "needVolume": "Open a scan first, then come back to find its teeth.",
       "goToImport": "Go to import",
       "centerX": "Region center X",
       "centerY": "Region center Y",
@@ -342,17 +345,20 @@
       "size": "Region size",
       "sizeHint": "Arch region ≈ {{dims}} voxels",
       "separation": "Separation detail",
-      "separationHint": "Adjusts splitting in the selected box. Whole-volume YOLO uses tracked regions when available. Use minimum tooth voxels to filter fragments.",
+      "separationHint": "How readily touching teeth are cut apart.",
       "minToothVoxels": "Minimum tooth voxels",
       "minToothVoxelsHint": "Higher hides small fragments; lower keeps tiny candidates.",
-      "run": "Generate library",
+      "run": "Search this region",
       "generating": "Generating…",
       "starting": "Starting…",
       "inferring": "Segmenting — window {{completed}} / {{total}}",
       "separating": "Separating teeth…",
       "meshing": "Building meshes — {{completed}} / {{total}}",
       "noResults": "No teeth were separated. Try enlarging the region or recentering it on the arch.",
-      "tryPrebuilt": "Or load a prebuilt set"
+      "tryPrebuilt": "Load a prepared sample set",
+      "findAll": "Find all teeth",
+      "advanced": "Search one region instead",
+      "advancedHint": "Runs the slower 3D model inside a box around the crosshair. Useful when the detector misses a tooth. The last two settings also apply to finding all teeth."
     },
     "archOverview": "Arch overview",
     "separatedCount": "{{count}} separated",
@@ -430,7 +436,8 @@
     "generating": "Generating… {{percent}}%",
     "output": "Panorama",
     "outputEmpty": "Adjust the arch, then generate the panorama.",
-    "calibration": "{{width}}×{{height}} px · {{mmx}}×{{mmy}} mm/px"
+    "calibration": "{{width}}×{{height}} px · {{mmx}}×{{mmy}} mm/px",
+    "findTeethFirst": "Find the teeth in the viewer first for a curve that follows them."
   },
   "axisViewport": {
     "selectAxisView": "Select axis view",
@@ -1089,6 +1096,58 @@
     "hint": {
       "more": "More about this",
       "less": "Show less"
+    },
+    "overview": {
+      "title": "Whole mouth",
+      "tilt": "Scroll slices by tilting",
+      "tiltStop": "Stop tilt scrolling",
+      "tiltState": {
+        "off": "Experimental. Tilt the phone towards or away from you to move through slices.",
+        "on": "On. The angle you hold the phone at now is the resting position.",
+        "denied": "Motion access was refused. Allow it for this site in the browser settings.",
+        "missing": "This device does not report its tilt."
+      },
+      "uncalibrated": "Grey values are not calibrated.",
+      "uncalibratedMore": "The scanner did not store standard density values (Hounsfield units), which is common for cone-beam scans. Compare greys within this scan only. The tooth detector adjusts to the scan's own range."
+    },
+    "panorama": {
+      "open": "Panorama",
+      "title": "Panorama",
+      "close": "Close panorama",
+      "imageLabel": "Panorama of the jaws. Use the arrow keys to move the chosen spot.",
+      "right": "R",
+      "left": "L",
+      "cross": "Across the jaw here",
+      "tapHint": "Tap the panorama to choose a spot. The small picture shows the slice across the jaw there.",
+      "jump": "Show in slices",
+      "save": "Save picture",
+      "thickness": "Layer thickness",
+      "densest": "Show only the densest parts",
+      "numbers": "Tooth numbers",
+      "fromTeeth": "The curve follows the outlined teeth.",
+      "fromGreys": "No teeth are outlined, so the curve is estimated from the densest parts.",
+      "about": "Made from this scan at reduced detail. Structures away from the curve look blurred or stretched, as on a panoramic X-ray. Do not measure on it.",
+      "failed": "The panorama could not be made from this scan."
+    },
+    "model3d": {
+      "open3d": "Teeth in 3D",
+      "title": "Teeth in 3D",
+      "close": "Close 3D teeth",
+      "building": "Building tooth {{n}} of {{total}}",
+      "open": "Open the jaw",
+      "spread": "Move teeth apart",
+      "tap": "Tap a tooth",
+      "show": "Show in slices",
+      "about": "Experimental. Shapes come from the outlines at reduced detail.",
+      "noWebgl": "3D graphics are not available in this browser.",
+      "views": {
+        "front": "Front",
+        "right": "Right",
+        "left": "Left",
+        "upper": "Upper",
+        "lower": "Lower"
+      },
+      "aboutJaw": "The jaw opens about an estimated joint line, not a measured one."
     }
   },
   "streaming": {
@@ -1112,6 +1171,7 @@
       "angle": "Angle",
       "ellipse": "Ellipse area",
       "polygon": "Polygon area"
-    }
+    },
+    "advancedShort": "The full editor loads the whole scan and has all tools."
   }
 }

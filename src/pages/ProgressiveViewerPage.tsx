@@ -1,5 +1,6 @@
 import { initialStreamState, saveStreamVersion } from '../lib/project/scanLibrary';
 import {
+  Box,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -7,10 +8,14 @@ import {
   FileText,
   Focus,
   LogOut,
+  ScanLine,
+  Smartphone,
   SlidersHorizontal,
   SunMoon,
 } from 'lucide-react';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -21,6 +26,7 @@ import {
 import type { ViewerApp } from '../app/useViewerApp';
 import { useCompactViewerLayout } from '../app/viewer-layout';
 import { useAxisViewportLabels, appViewerTheme } from '../app/viewer-i18n';
+import { useTiltScroll } from '../app/useTiltScroll';
 import { ErrorBoundary } from '../app/ErrorBoundary';
 import { buildShareLink } from '../app/shareLink';
 import { formatSpacing } from '../app/helpers';
@@ -105,6 +111,7 @@ import { downloadText } from '../lib/dental/snapshot';
 import { CanalPanel, type CanalSide } from '../components/dental/CanalPanel';
 import { LayerList } from '../components/dental/LayerList';
 import { localToothLabel } from '../components/dental/toothNames';
+import { PanoramaView } from '../components/dental/PanoramaView';
 import { ToothFocusView } from '../components/dental/ToothFocusView';
 import {
   alignInWorker,
@@ -119,6 +126,7 @@ import {
 import { ChunkedSession } from '../lib/import/chunked/session';
 import { extractLabelmapOverlayImage } from '../lib/segmentation/maskOperations';
 import { axisPointToVoxel } from '../lib/segmentation/paintBrush';
+import { looksCalibrated, scanStats } from '../lib/segmentation/scanWindow';
 import { displaySample, displayVoxels } from '../lib/volume/native';
 import {
   VolumeAxis,
@@ -137,6 +145,11 @@ import {
   renderPreviewPlane,
 } from '../viewer/progressiveSlices';
 import type { SliceMeasurementShape } from '../viewer/react/MeasurementOverlay';
+
+// The 3D library is large; load it when the model is first opened.
+const TeethModelView = lazy(
+  () => import('../components/dental/TeethModelView'),
+);
 
 export interface StreamingViewState {
   cursor: VolumeCursor;
@@ -194,6 +207,17 @@ function addedGroup(teeth: AddedTooth[]) {
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** The tooth the viewer opens on: a front tooth, else one mid-arch. */
+function openingTooth(teeth: ToothInstance[]): ToothInstance | undefined {
+  const shown = teeth.filter((tooth) => tooth.review !== 'rejected');
+  return (
+    [11, 21, 41, 31]
+      .map((fdi) => shown.find((tooth) => tooth.fdi === fdi))
+      .find(Boolean) ??
+    [...shown].sort((a, b) => a.centroid[0] - b.centroid[0])[shown.length >> 1]
+  );
 }
 
 const indexKey = (a: VolumeAxis) =>
@@ -357,14 +381,25 @@ export default function ProgressiveViewerPage({
     () => computeDentalWindowPresets(app.volume!),
     [app.volume],
   );
+  const anteriorY: 1 | -1 =
+    (m.orientation.patientAxes?.anterior?.[1] ?? -1) > 0 ? 1 : -1;
+  const calibrated = useMemo(
+    () => looksCalibrated(scanStats(app.volume!.voxels, -32768)),
+    [app.volume],
+  );
   const savedView = caseState.caseView;
 
   // View state --------------------------------------------------------------
-  const [cursor, setCursor] = useState<VolumeCursor>({
-    x: savedView?.cursor[0] ?? Math.floor(dimensions[0] / 2),
-    y: savedView?.cursor[1] ?? Math.floor(dimensions[1] / 2),
-    z: savedView?.cursor[2] ?? Math.floor(dimensions[2] / 2),
+  const [cursor, setCursor] = useState<VolumeCursor>(() => {
+    // The middle of a scan is usually empty mouth; open on a tooth if known.
+    const start =
+      savedView?.cursor ??
+      openingTooth(teeth)?.centroid.map(Math.round) ??
+      dimensions.map((n) => Math.floor(n / 2));
+    return { x: start[0], y: start[1], z: start[2] };
   });
+  /** Whole-mouth views that open over the slices. */
+  const [wideView, setWideView] = useState<'panorama' | 'model' | null>(null);
   const [wl, setWl] = useState<SliceWindowLevel>(
     () =>
       savedView?.windowLevel ??
@@ -1095,6 +1130,10 @@ export default function ProgressiveViewerPage({
       setExportBusy(false);
     }
   };
+  const tilt = useTiltScroll((slices) => {
+    if (!wideView && !focusTooth && !mobile3D)
+      updateIndex(axis, cursor[indexKey(axis)] + slices);
+  });
   // Same keys as the full viewer (see docs/viewer-controls.md).
   const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -2545,6 +2584,61 @@ export default function ProgressiveViewerPage({
     ),
   );
 
+  const wideButton = (
+    view: 'panorama' | 'model',
+    icon: ReactNode,
+    label: string,
+  ) => (
+    <button
+      type="button"
+      onClick={() => setWideView(view)}
+      className="inline-flex min-h-8 touch-target flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs hover:bg-slate-700"
+    >
+      {icon}
+      {label}
+    </button>
+  );
+  const overviewPanel = section(
+    t('dental.overview.title'),
+    <>
+      <div className="flex gap-2">
+        {wideButton(
+          'panorama',
+          <ScanLine className="h-4 w-4" aria-hidden="true" />,
+          t('dental.panorama.open'),
+        )}
+        {teeth.length
+          ? wideButton(
+              'model',
+              <Box className="h-4 w-4" aria-hidden="true" />,
+              t('dental.model3d.open3d'),
+            )
+          : null}
+      </div>
+      {compact ? (
+        <>
+          <button
+            type="button"
+            aria-pressed={tilt.state === 'on'}
+            onClick={() => {
+              if (tilt.state === 'on') return tilt.stop();
+              void tilt.start();
+            }}
+            className="inline-flex min-h-8 touch-target w-full items-center justify-center gap-1.5 rounded border border-slate-600 bg-slate-800 px-2.5 text-xs aria-pressed:border-sky-400 aria-pressed:bg-sky-900"
+          >
+            <Smartphone className="h-4 w-4" aria-hidden="true" />
+            {tilt.state === 'on'
+              ? t('dental.overview.tiltStop')
+              : t('dental.overview.tilt')}
+          </button>
+          <p role="status" className="text-[11px] text-slate-400">
+            {t(`dental.overview.tiltState.${tilt.state}`)}
+          </p>
+        </>
+      ) : null}
+    </>,
+  );
+
   const fullEditorButton = (
     <button
       type="button"
@@ -2568,7 +2662,14 @@ export default function ProgressiveViewerPage({
       </p>
       {fullEditorButton}
       {!teeth.length && saveToLibrary}
-      <Hint more={t('streaming.advancedHint')} />
+      <Hint more={t('streaming.advancedHint')}>
+        {t('streaming.advancedShort')}
+      </Hint>
+      {calibrated ? null : (
+        <Hint more={t('dental.overview.uncalibratedMore')}>
+          {t('dental.overview.uncalibrated')}
+        </Hint>
+      )}
       <button
         type="button"
         disabled={fullLoading}
@@ -2608,6 +2709,59 @@ export default function ProgressiveViewerPage({
     </ErrorBoundary>
   ) : null;
 
+  const wideTeeth = () =>
+    teeth.map((tooth) => ({
+      ...tooth,
+      shownFdi: shownFdi(tooth),
+      name: nameOf(tooth),
+    }));
+  const wideModal =
+    wideView === 'panorama' ? (
+      <ErrorBoundary area="panorama" inline>
+        <PanoramaView
+          volume={app.volume!}
+          teeth={wideTeeth()}
+          dims={dimensions}
+          spacing={spacing}
+          leftSign={leftSign}
+          superiorSign={superiorSign}
+          anteriorY={anteriorY}
+          cursor={[cursor.x, cursor.y, cursor.z]}
+          windowLevel={wl}
+          onClose={() => setWideView(null)}
+          onJump={(voxel, toothId) => {
+            if (toothId) selectTooth(toothId, false, false);
+            setCursor({ x: voxel[0], y: voxel[1], z: voxel[2] });
+            setMobile3D(false);
+            setSheet(null);
+            setWideView(null);
+          }}
+        />
+      </ErrorBoundary>
+    ) : wideView === 'model' ? (
+      <ErrorBoundary area="3D teeth" inline>
+        <Suspense fallback={null}>
+          <TeethModelView
+            teeth={wideTeeth()}
+            dims={dimensions}
+            spacing={spacing}
+            leftSign={leftSign}
+            superiorSign={superiorSign}
+            anteriorY={anteriorY}
+            selectedId={focusId}
+            read={labelRegion}
+            onClose={() => setWideView(null)}
+            onShow={(id) => {
+              selectTooth(id, false);
+              setMobile3D(false);
+              setSheet(null);
+              setWideView(null);
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    ) : null;
+
   const dataAttributes = {
     'data-testid': 'progressive-viewer',
     'data-bytes-read': session.stats.bytesRead,
@@ -2640,6 +2794,7 @@ export default function ProgressiveViewerPage({
           onLayoutChange={setLayout}
           onOpenTeeth={teeth.length ? () => setSidebar(true) : undefined}
           onReport={openReport}
+          onOpenPanoramic={() => setWideView('panorama')}
           onSidebarVisibleChange={setSidebar}
         />
         {errorBanner}
@@ -2651,6 +2806,7 @@ export default function ProgressiveViewerPage({
               className="w-80 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-950 xl:w-96"
             >
               <ErrorBoundary area="side panel" inline>
+                {overviewPanel}
                 {teethPanel}
                 {contrastPanel}
                 {sharePanel}
@@ -2669,6 +2825,7 @@ export default function ProgressiveViewerPage({
           toolHint={outlinesLoading ? statusText : toolHint}
         />
         {focusModal}
+        {wideModal}
       </main>
     );
 
@@ -2859,12 +3016,14 @@ export default function ProgressiveViewerPage({
                 onClick={openReport}
               />
             </div>
+            {overviewPanel}
             {sharePanel}
             {scanPanel}
           </div>
         </BottomSheet>
       ) : null}
       {focusModal}
+      {wideModal}
     </main>
   );
 }

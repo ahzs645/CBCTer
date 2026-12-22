@@ -2,6 +2,7 @@ import type { Vec3 } from '../../types';
 import { growToothFromClick } from './growTooth';
 import { toothSurfacePoints } from './compareScans';
 import { sharedSurfaceMm2 } from '../case/toothSelection';
+import { displayMesh } from './displayMesh';
 import { archModelPart, meshToothPart } from '../case/toothExport';
 import type { ArchModelOptions } from '../case/archModel';
 import {
@@ -123,6 +124,8 @@ export const computeApi = {
       new Set(input.values),
     );
   },
+  /** One tooth as a light mesh for the on-screen model. */
+  toothMesh: displayMesh,
   toothPart: meshToothPart,
   archModel: (options: ArchModelOptions & { smaller?: boolean }) =>
     archModelPart(options),

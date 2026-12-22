@@ -48,6 +48,22 @@ describe('yoloSegDecode', () => {
     expect(dets[0].score).toBeCloseTo(0.9, 5);
   });
 
+  it('reads the best class of a multi-class model and suppresses across classes', () => {
+    const classes = 32;
+    const channels = 4 + classes + MASK_COEFFS;
+    const out = new Float32Array(channels * 2);
+    [0, 1].forEach((a) => {
+      [4, 4, 4, 4].forEach((v, row) => (out[row * 2 + a] = v));
+      out[(4 + 10 + a) * 2 + a] = 0.9 - a * 0.2; // same box, neighbouring numbers
+      out[(4 + classes) * 2 + a] = 3; // first mask coefficient
+    });
+    const dets = decodeDetections(out, channels, 2);
+    expect(dets).toHaveLength(1);
+    expect(dets[0].classId).toBe(10);
+    expect(dets[0].coeffs[0]).toBe(3);
+    expect(() => decodeDetections(out, 36, 2)).toThrow(/channels/);
+  });
+
   it('rasterizes mask inside the box from prototype 0', () => {
     const inputSize = 8;
     const protoH = 4;

@@ -3,22 +3,28 @@ import { useTranslation } from '../../i18n';
 import {
   sizeOptions,
   type DetectorStatus,
-  type Checkpoint,
 } from '../../lib/segmentation/reviewDetector';
 
 export interface DetectorControls {
   status: DetectorStatus | null;
-  start: (june?: File) => void;
+  start: (model?: File) => void;
   cancel: () => void;
   add: (minimum: number) => void;
   disabled: boolean;
 }
 const button =
   'min-h-10 rounded-md border border-slate-600 bg-slate-900 px-2 text-xs font-medium disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-export function DetectorReview({ detector }: { detector: DetectorControls }) {
+export function DetectorReview({
+  detector,
+  first = false,
+}: {
+  detector: DetectorControls;
+  /** Nothing is outlined yet, so detecting is the first thing to do. */
+  first?: boolean;
+}) {
   const { t } = useTranslation();
-  const [choice, setChoice] = useState<Checkpoint>('current');
-  const [june, setJune] = useState<File>();
+  const [choice, setChoice] = useState<'current' | 'file'>('current');
+  const [file, setFile] = useState<File>();
   const [minimum, setMinimum] = useState<number>(8000);
   const { status } = detector;
   const sizes = status?.sizes;
@@ -26,7 +32,7 @@ export function DetectorReview({ detector }: { detector: DetectorControls }) {
   return (
     <details
       className="rounded-lg border border-slate-700 bg-slate-950/50 p-2 text-xs"
-      open={status ? true : undefined}
+      open={status || first ? true : undefined}
     >
       <summary className="min-h-9 cursor-pointer py-2 font-medium text-sky-200">
         {t('detector.title')}
@@ -41,33 +47,33 @@ export function DetectorReview({ detector }: { detector: DetectorControls }) {
                 className={button + ' mt-1 w-full'}
                 value={choice}
                 onChange={(e) => {
-                  setChoice(e.target.value as Checkpoint);
-                  setJune(undefined);
+                  setChoice(e.target.value as 'current' | 'file');
+                  setFile(undefined);
                 }}
               >
                 <option value="current">{t('detector.current')}</option>
-                <option value="june">{t('detector.june')}</option>
+                <option value="file">{t('detector.fromFile')}</option>
               </select>
             </label>
-            {choice === 'june' && (
+            {choice === 'file' && (
               <label className="block text-amber-100">
-                {t('detector.juneHint')}
+                {t('detector.fileHint')}
                 <input
                   type="file"
                   aria-label={t('detector.file')}
                   className="mt-2 block w-full text-xs"
                   accept=".onnx"
-                  onChange={(e) => setJune(e.target.files?.[0])}
+                  onChange={(e) => setFile(e.target.files?.[0])}
                 />
               </label>
             )}
             <p className="text-slate-300">{t('detector.hint')}</p>
             <button
               className={button + ' w-full border-sky-600 bg-sky-900'}
-              disabled={detector.disabled || (choice === 'june' && !june)}
+              disabled={detector.disabled || (choice === 'file' && !file)}
               onClick={() => {
                 setMinimum(8000);
-                detector.start(choice === 'june' ? june : undefined);
+                detector.start(choice === 'file' ? file : undefined);
               }}
             >
               {t('detector.run')}
@@ -75,9 +81,24 @@ export function DetectorReview({ detector }: { detector: DetectorControls }) {
           </>
         ) : (
           <>
-            <p className="font-medium text-sky-200">
-              {t('detector.' + status.checkpoint)}
+            <p className="break-words font-medium text-sky-200">
+              {status.name}
             </p>
+            {status.detector && !status.detector.known && (
+              <p className="text-amber-100">{t('detector.unknown')}</p>
+            )}
+            {status.detector?.numbers && (
+              <p className="text-slate-300">{t('detector.numbers')}</p>
+            )}
+            {status.window?.kind === 'scan' &&
+              status.detector?.window === 'auto' && (
+                <p className="text-slate-300">
+                  {t('detector.scanWindow', {
+                    low: status.window.low,
+                    high: status.window.high,
+                  })}
+                </p>
+              )}
             {!sizes ? (
               <>
                 <progress

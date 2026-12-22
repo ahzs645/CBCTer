@@ -419,6 +419,14 @@ export function isLightDevice(): boolean {
   return narrow || (typeof memory === 'number' && memory <= 4);
 }
 
+/**
+ * Memory one analysis step may plan for. The desktop figure lets a full
+ * 512 × 512 × 512 scan through the tooth detector, which needs about 2.1 GB.
+ */
+export function analysisBudgetBytes(): number {
+  return (isLightDevice() ? 512 : 3072) * 1024 * 1024;
+}
+
 export function scanPackageToLoadedVolume(
   manifest: ScanPackageManifest,
   voxelBuffer: ArrayBuffer,

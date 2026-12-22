@@ -28,7 +28,16 @@ export function readStoredLocale(): Locale | null {
   }
 }
 
+/** `?lang=uk`, used by a page that embeds the viewer in its own language. */
+function requestedLocale(): Locale | null {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location?.search ?? '').get('lang');
+  return value ? normalizeLocale(value) : null;
+}
+
 export function persistLocale(locale: Locale): void {
+  // A language asked for by the address is for this visit only.
+  if (requestedLocale()) return;
   try {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   } catch {
@@ -53,5 +62,5 @@ export function resolveBrowserLocale(
 }
 
 export function resolveInitialLocale(): Locale {
-  return readStoredLocale() ?? resolveBrowserLocale();
+  return requestedLocale() ?? readStoredLocale() ?? resolveBrowserLocale();
 }

@@ -5,6 +5,7 @@ import { dims } from './types';
 
 const LUT_SIZE = 65536;
 const LUT_OFFSET = 32768;
+const FILLER = -32768;
 
 function buildGrayLut(window: number, level: number): Uint8Array {
   const table = new Uint8Array(LUT_SIZE);
@@ -119,6 +120,15 @@ export function reformat(
         const flat = i * perColumn + b;
         if (!valid[flat]) continue;
         const slot = flat * 4;
+        // Skip samples touching the filler outside the scanned cylinder: it
+        // would drag the average to black near the edge of a small scan.
+        if (
+          voxels[sliceBase + idxBuf[slot]] === FILLER ||
+          voxels[sliceBase + idxBuf[slot + 1]] === FILLER ||
+          voxels[sliceBase + idxBuf[slot + 2]] === FILLER ||
+          voxels[sliceBase + idxBuf[slot + 3]] === FILLER
+        )
+          continue;
         const sample =
           voxels[sliceBase + idxBuf[slot]] * wBuf[slot] +
           voxels[sliceBase + idxBuf[slot + 1]] * wBuf[slot + 1] +

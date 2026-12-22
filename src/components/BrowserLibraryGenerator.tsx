@@ -30,10 +30,9 @@ const MAX_TOOTH_VOXELS = 30000;
 const TOOTH_VOXELS_STEP = 1000;
 
 /**
- * Empty-state for the library tab when no manifest is loaded: generate the
- * separated-tooth library fully in the browser (UNet over an arch ROI, then
- * instance separation), mirroring the SlicerCBCTToothSegmentation workflow of
- * adjusting an ROI box and applying — no server and no Python pipeline.
+ * Shown on the teeth page until there are teeth to list. One button finds all
+ * teeth with the whole-scan detector; working in a chosen box with the 3D
+ * model, and loading a prepared set, are kept folded away below it.
  */
 export function BrowserLibraryGenerator({
   app,
@@ -57,6 +56,9 @@ export function BrowserLibraryGenerator({
   const [minToothVoxels, setMinToothVoxels] = useState(
     DEFAULT_MIN_TOOTH_VOXELS,
   );
+
+  // A missing prebuilt set is normal here; only report a run that failed.
+  const [tried, setTried] = useState(false);
 
   const buildRoi = (): ToothRoi => {
     const half = Math.round(size / 2);
@@ -111,10 +113,6 @@ export function BrowserLibraryGenerator({
           </p>
         </div>
 
-        {seg.error ? (
-          <Notice compact>{t('teeth.gen.unavailableNote')}</Notice>
-        ) : null}
-
         {!volume ? (
           <div className="flex flex-col gap-3">
             <Notice>{t('teeth.gen.needVolume')}</Notice>
@@ -128,6 +126,58 @@ export function BrowserLibraryGenerator({
           </div>
         ) : (
           <div className="flex flex-col gap-3 rounded border border-slate-800 bg-slate-900/40 p-4">
+            <Button
+              variant="primary"
+              block
+              disabled={seg.generating}
+              onClick={() => {
+                setTried(true);
+                void seg.generateYolo(
+                  volume,
+                  separation,
+                  undefined,
+                  minToothVoxels,
+                );
+              }}
+            >
+              {seg.generating ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              )}
+              {seg.generating
+                ? t('teeth.gen.generating')
+                : t('teeth.gen.findAll')}
+            </Button>
+
+            {seg.generating ? (
+              <div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                  <span
+                    className="block h-full rounded-full bg-sky-400 transition-[width]"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {progressLabel()}
+                </p>
+              </div>
+            ) : null}
+
+            {seg.error && tried && !seg.generating ? (
+              <p role="alert" className="text-xs text-rose-300">
+                {seg.error}
+              </p>
+            ) : null}
+            {noResults ? (
+              <Notice compact>{t('teeth.gen.noResults')}</Notice>
+            ) : null}
+            <details className="border-t border-slate-800 pt-2">
+              <summary className="touch-target cursor-pointer py-2 text-xs text-slate-300">
+                {t('teeth.gen.advanced')}
+              </summary>
+              <div className="mt-2 flex flex-col gap-3">
+                <p className="text-xs text-slate-400">{t('teeth.gen.advancedHint')}</p>
             <RangeField
               label={t('teeth.gen.centerX')}
               min={0}
@@ -176,17 +226,18 @@ export function BrowserLibraryGenerator({
             />
 
             <Button
-              variant="primary"
+              variant="ghost"
               block
               disabled={seg.generating}
-              onClick={() =>
+              onClick={() => {
+                setTried(true);
                 void seg.generate(
                   volume,
                   buildRoi(),
                   separation,
                   minToothVoxels,
-                )
-              }
+                );
+              }}
             >
               {seg.generating ? (
                 <LoaderCircle
@@ -199,52 +250,16 @@ export function BrowserLibraryGenerator({
               {seg.generating ? t('teeth.gen.generating') : t('teeth.gen.run')}
             </Button>
 
-            <Button
-              variant="ghost"
-              block
-              disabled={seg.generating}
-              onClick={() =>
-                void seg.generateYolo(
-                  volume,
-                  separation,
-                  undefined,
-                  minToothVoxels,
-                )
-              }
-              title="Single-class YOLO detector over the whole volume (ignores the ROI box); separates teeth in 3D and numbers them."
-            >
-              {seg.generating ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              )}
-              Detect all teeth (YOLO · whole volume)
-            </Button>
-
-            {seg.generating ? (
-              <div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
-                  <span
-                    className="block h-full rounded-full bg-sky-400 transition-[width]"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  {progressLabel()}
-                </p>
               </div>
-            ) : null}
-
-            {noResults ? (
-              <Notice compact>{t('teeth.gen.noResults')}</Notice>
-            ) : null}
+            </details>
           </div>
         )}
 
-        <div className="flex flex-col gap-2 border-t border-slate-800 pt-4">
-          <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
+        <details>
+          <summary className="touch-target cursor-pointer py-2 text-xs text-slate-400">
             {t('teeth.gen.tryPrebuilt')}
-          </span>
+          </summary>
+        <div className="flex flex-col gap-2 border-t border-slate-800 pt-4">
           <div className="flex flex-wrap items-center gap-1.5">
             {SEGMENTATION_ALGORITHMS.map((option) => (
               <Button
@@ -261,6 +276,7 @@ export function BrowserLibraryGenerator({
             ))}
           </div>
         </div>
+        </details>
 
         <Notice compact>{t('common.referenceOnly')}</Notice>
       </div>

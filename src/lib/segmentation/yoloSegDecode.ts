@@ -1,8 +1,8 @@
 /**
  * Decode YOLOv8-seg ONNX outputs into a per-slice binary mask.
  *
- * Single-class ("tooth") model:
- *   output0: [1, 4 + 1 + 32, numAnchors]  (cx, cy, w, h, score, 32 mask coeffs) — channel-major
+ * Single-class ("tooth") or multi-class (one class per FDI number) model:
+ *   output0: [1, 4 + classes + 32, numAnchors]  (cx, cy, w, h, class scores, 32 mask coeffs) — channel-major
  *   output1: [1, 32, protoH, protoW]      (32 mask prototypes)
  *
  * mask(px,py) = sigmoid( sum_k coeff_k * proto_k(px,py) ), cropped to each box, thresholded,
@@ -22,6 +22,8 @@ export interface YoloDetection {
   /** [x1, y1, x2, y2] in model input pixel space. */
   box: [number, number, number, number];
   score: number;
+  /** Highest-scoring class; always 0 for a single-class model. */
+  classId: number;
   coeffs: Float32Array; // length 32
 }
 
@@ -59,13 +61,23 @@ export function decodeDetections(
   const conf = options.conf ?? 0.25;
   const iou = options.iou ?? 0.45;
   const maxDet = options.maxDet ?? 300;
-  if (numChannels !== 5 + MASK_COEFFS) {
-    throw new Error(`expected ${5 + MASK_COEFFS} channels (single-class), got ${numChannels}`);
+  const classes = numChannels - 4 - MASK_COEFFS;
+  if (classes < 1) {
+    throw new Error(`expected at least ${5 + MASK_COEFFS} channels, got ${numChannels}`);
   }
   const dets: YoloDetection[] = [];
   const scoreRow = 4 * numAnchors;
+  const coeffRow = 4 + classes;
   for (let a = 0; a < numAnchors; a += 1) {
-    const score = out0[scoreRow + a];
+    let score = out0[scoreRow + a];
+    let classId = 0;
+    for (let c = 1; c < classes; c += 1) {
+      const other = out0[scoreRow + c * numAnchors + a];
+      if (other > score) {
+        score = other;
+        classId = c;
+      }
+    }
     if (score < conf) continue;
     const cx = out0[a];
     const cy = out0[numAnchors + a];
@@ -73,10 +85,11 @@ export function decodeDetections(
     const h = out0[3 * numAnchors + a];
     const coeffs = new Float32Array(MASK_COEFFS);
     for (let k = 0; k < MASK_COEFFS; k += 1) {
-      coeffs[k] = out0[(5 + k) * numAnchors + a];
+      coeffs[k] = out0[(coeffRow + k) * numAnchors + a];
     }
-    dets.push({ box: [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], score, coeffs });
+    dets.push({ box: [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], score, classId, coeffs });
   }
+  // Suppress across classes: one tooth is one outline, whatever number it got.
   dets.sort((p, q) => q.score - p.score);
   const keep: YoloDetection[] = [];
   for (const d of dets) {

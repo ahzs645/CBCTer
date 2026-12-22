@@ -3,6 +3,7 @@ import {
   type ScanFolderEntry,
   type ScanFolderSource,
 } from '../../types';
+import { readHost, setEmbeddedHost } from './embeddedHost';
 
 /**
  * Receiving a scan folder from the page that embeds the viewer.
@@ -18,7 +19,9 @@ import {
  *   viewer → parent  { type: 'cbcter:ready', protocol: 1 }
  *   parent → viewer  { type: 'cbcter:scan-folder', protocol: 1,
  *                      label: string,
- *                      entries: [{ name, relativePath, file: File }] }
+ *                      entries: [{ name, relativePath, file: File }],
+ *                      host?: { name, save?: boolean, close?: boolean } }
+ * See embeddedHost.ts for what a host with `save` or `close` gets back.
  *
  * The viewer only takes the folder from its own parent window, and only when
  * opened with `?handoff=postmessage`. An origin allowlist can be set at build
@@ -35,6 +38,11 @@ export function isHandoffRequested(search: string, isFramed: boolean): boolean {
     isFramed && new URLSearchParams(search).get('handoff') === 'postmessage'
   );
 }
+
+/** Whether this page is embedded and waiting for a scan from its parent. */
+export const isEmbedded = () =>
+  typeof window !== 'undefined' &&
+  isHandoffRequested(window.location.search, window.parent !== window);
 
 export function parseAllowedOrigins(value: string | undefined): string[] {
   return (value || '')
@@ -111,7 +119,9 @@ export function listenForHandoff(
     if (event.source !== parent) return;
     if (!isOriginAllowed(event.origin, allowedOrigins)) return;
     const source = toScanFolderSource(event.data);
-    if (source) onSource(source);
+    if (!source) return;
+    setEmbeddedHost(readHost(event.data, parent, event.origin));
+    onSource(source);
   };
   win.addEventListener('message', onMessage);
   // The ready signal carries no data, so it can go to whichever origin

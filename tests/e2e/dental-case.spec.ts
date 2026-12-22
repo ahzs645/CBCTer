@@ -344,7 +344,7 @@ for (const mobile of [false, true]) {
         'true',
       );
     });
-    test('rejects a mismatched local checkpoint without disturbing the existing results', async ({
+    test('rejects a file that is not a detector without disturbing the existing results', async ({
       page,
     }) => {
       await openCase(page);
@@ -359,16 +359,16 @@ for (const mobile of [false, true]) {
         exact: true,
       });
       await expect(picker).toHaveValue('current');
-      await picker.selectOption('june');
+      await picker.selectOption('file');
       const run = panel.getByRole('button', { name: 'Run detector' });
       await expect(run).toBeDisabled();
-      await panel.getByLabel('June multicase ONNX file').setInputFiles({
+      await panel.getByLabel('Detector ONNX file').setInputFiles({
         name: 'wrong.onnx',
         mimeType: 'application/octet-stream',
         buffer: Buffer.from([0, 1]),
       });
       await run.click();
-      await expect(panel.getByRole('alert')).toContainText('best.onnx');
+      await expect(panel.getByRole('alert')).toContainText('YOLOv8');
       await expect(
         panel.getByLabel('Selected tooth instance').locator('option'),
       ).toHaveCount(3);

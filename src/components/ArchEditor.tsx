@@ -8,8 +8,6 @@ interface ArchEditorProps {
   volume: LoadedVolume;
   zMin: number;
   zMax: number;
-  window: number;
-  level: number;
   curve: ArchCurve;
   onChange: (curve: ArchCurve) => void;
 }
@@ -28,6 +26,13 @@ function pointToSegmentDistance(
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
+function projectionRange(data: Int16Array): [number, number] {
+  const values = data.filter((v) => v !== -32768).sort();
+  if (!values.length) return [0, 1];
+  const at = (q: number) => values[Math.floor(q * (values.length - 1))];
+  return [at(0.05), at(0.998)];
+}
+
 /**
  * Editable dental-arch overlay on an axial MIP. The same control-point list
  * feeds auto-fit (seeded by the parent), free dragging, and from-scratch
@@ -38,8 +43,6 @@ export function ArchEditor({
   volume,
   zMin,
   zMax,
-  window,
-  level,
   curve,
   onChange,
 }: ArchEditorProps) {
@@ -74,7 +77,7 @@ export function ArchEditor({
     frameSize.height / Math.max(0.001, height * sy),
   );
 
-  // Paint the MIP into the canvas with the active window/level.
+  // Paint the MIP into the canvas.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -82,8 +85,10 @@ export function ArchEditor({
     canvas.height = mip.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const low = level - window / 2;
-    const w = Math.max(1, window);
+    // The projection keeps the brightest value of each column, so it needs its
+    // own range; the panorama's window would turn it all white.
+    const [low, high] = projectionRange(mip.data);
+    const w = Math.max(1, high - low);
     const img = ctx.createImageData(mip.width, mip.height);
     const out = img.data;
     for (let i = 0, j = 0; i < mip.data.length; i += 1, j += 4) {
@@ -96,7 +101,7 @@ export function ArchEditor({
       out[j + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-  }, [mip, window, level]);
+  }, [mip]);
 
   const polyline = useMemo(() => {
     const arch = resampleArch(curve, volume.meta.spacing, 1);

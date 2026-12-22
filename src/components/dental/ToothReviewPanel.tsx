@@ -164,7 +164,7 @@ export function ToothReviewPanel(p: Props) {
       {!p.comparison.pair && <>
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="font-semibold">{t('dental.review.title')}</h2>
+          <h2 className="font-semibold">{teeth.length ? t('dental.review.title') : t('detector.find')}</h2>
           {teeth.length ? (
             <p className="text-xs text-slate-400">
               {t('dental.review.progress', {
@@ -194,7 +194,7 @@ export function ToothReviewPanel(p: Props) {
         </div>
       ) : null}
       {p.localSize && <p className="text-xs text-emerald-300">{p.localSize}</p>}
-      <DetectorReview detector={p.detector} />
+      <DetectorReview detector={p.detector} first={!teeth.length} />
       </>}
       <OutlineComparison state={p.state} controls={p.comparison} onSelect={id=>p.onSelect(id)}/>
       {p.error && (

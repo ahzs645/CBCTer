@@ -1,8 +1,11 @@
 import {
-  CHECKPOINTS,
+  BUNDLED_DETECTOR,
   type DetectorEvent,
+  type DetectorInfo,
   type DetectorStatus,
 } from '../lib/segmentation/reviewDetector';
+import type { DetectorWindow } from '../lib/segmentation/scanWindow';
+import { archAxesFromMeta } from '../lib/segmentation/toothFdi';
 import type { DetectorControls } from '../components/dental/DetectorReview';
 import type { ToothYoloRequest } from '../workers/toothSegYolo.worker';
 import {
@@ -15,7 +18,7 @@ import type { CompareControls } from '../components/dental/OutlineComparison';
 import { selectModelResult } from '../lib/project/modelExport';
 import { ToothReviewPanel } from '../components/dental/ToothReviewPanel';
 import { mergeModelResult } from '../lib/case/importModelResult';
-import { isLightDevice } from '../lib/import/scanPackage';
+import { analysisBudgetBytes } from '../lib/import/scanPackage';
 import {
   summarizeTeeth,
   splitTooth,
@@ -3486,7 +3489,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         Object.values(labelmapBuffers).reduce((n, v) => n + v.byteLength, 0) +
         predictions.reduce((n, v) => n + v.data.byteLength, 0) +
         Object.values(surfaceBlobs).reduce((n, v) => n + v.size, 0);
-      const budget = (isLightDevice() ? 512 : 2048) * 1024 * 1024;
+      const budget = analysisBudgetBytes();
       const available = (budget - heldBytes - file.size * 2) / 2;
       if (available <= 0)
         throw new Error(
@@ -4553,7 +4556,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       setDetectorStatus({ ...detectorStatus, mapping: true });
       detectorWorker.current.postMessage({ minimum });
     },
-    start(june) {
+    start(model) {
       const volume = app.volume;
       if (
         !volume ||
@@ -4583,7 +4586,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         held + volume.voxels.length * 11.25 + gridCount * 30 + 96 * mib;
       if (
         !Number.isSafeInteger(gridCount) ||
-        estimate > (isLightDevice() ? 512 : 2048) * mib
+        estimate > analysisBudgetBytes()
       ) {
         setReviewError(
           t('detector.budget', { size: Math.ceil(estimate / mib) }),
@@ -4593,12 +4596,13 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       const group = createStudySegmentGroup(
         studyState.study.id,
         studyState.activeImageId,
-        { name: june ? CHECKPOINTS.june.name : CHECKPOINTS.current.name },
+        { name: model?.name ?? BUNDLED_DETECTOR.name },
       );
-      const checkpoint = june ? 'june' : 'current';
-      const info = CHECKPOINTS[checkpoint];
+      const name = model?.name ?? t('detector.current');
+      let info: DetectorInfo = BUNDLED_DETECTOR;
+      let grey: DetectorWindow | undefined;
       setReviewError('');
-      setDetectorStatus({ checkpoint, progress: 0 });
+      setDetectorStatus({ name, progress: 0 });
       const fail = (message: string) => {
         cancelDetector();
         setReviewError(message);
@@ -4628,7 +4632,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           }
           if (data.type === 'progress') {
             setDetectorStatus({
-              checkpoint,
+              name,
               progress: Math.floor((100 * data.completed) / data.total),
             });
             return;
@@ -4638,7 +4642,16 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               fail(t('detector.empty'));
               return;
             }
-            setDetectorStatus({ checkpoint, progress: 100, sizes: data.sizes });
+            info = data.detector;
+            grey = data.window;
+            group.name = info.name;
+            setDetectorStatus({
+              name: model ? info.name : name,
+              progress: 100,
+              sizes: data.sizes,
+              detector: info,
+              window: grey,
+            });
             return;
           }
           const { labels, instances, minimum } = data;
@@ -4681,7 +4694,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               {
                 id: modelId,
                 name: info.name,
-                version: checkpoint === 'june' ? '2026-06-16' : '2026-06-11',
+                version: info.version,
                 weightsSha256: info.hash,
                 createdAt: Date.now(),
                 preprocessing: {
@@ -4690,7 +4703,14 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                   maskThreshold: 0.7,
                   minimumVoxels: minimum,
                   maxRegions: 64,
-                  window: [-113.8, 4021],
+                  window: [grey!.low, grey!.high],
+                  windowSource:
+                    grey!.kind === 'ct'
+                      ? 'training CT window'
+                      : 'scan percentiles 0.5-99.5',
+                  ...(info.numbers
+                    ? { numbering: 'class votes; side from orientation' }
+                    : {}),
                   mapping: 'nearest-center',
                   separation: 'tracked watershed',
                 },
@@ -4730,11 +4750,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           dims: [d, h, w],
           spacing,
           review: {
-            june,
+            model,
             groupId: group.id,
-            padding:
-              volume.native?.metadata.paddingValue ??
-              volume.chunked?.manifest.volume.paddingValue,
+            axes: archAxesFromMeta(volume.meta),
           },
         };
         worker.postMessage(request, [request.voxels]);
@@ -4906,6 +4924,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         />
       </ErrorBoundary>
     ) : null;
+  const reviewLabel = studyState.toothInstances?.length
+    ? t('dental.review.title')
+    : t('detector.find');
   const reviewPanel = reviewOpen ? (
     <ToothReviewPanel
       detector={detector}
@@ -5422,7 +5443,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                 pressed={reviewOpen}
                 onClick={() => setReviewOpen((v) => !v)}
               >
-                {t('dental.review.title')}
+                {reviewLabel}
               </Button>
               <Button
                 variant="quiet"
@@ -5542,7 +5563,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           pressed={reviewOpen}
           onClick={() => setReviewOpen((v) => !v)}
         >
-          {t('dental.review.title')}
+          {reviewLabel}
         </Button>
         <Button
           variant="quiet"
