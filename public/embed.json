@@ -1,0 +1,1 @@
+{ "name": "cbcter", "protocol": 1, "features": ["scan-folder", "save", "close", "lang"] }

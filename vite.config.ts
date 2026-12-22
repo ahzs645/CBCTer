@@ -57,6 +57,8 @@ export default defineConfig(({ mode }) => {
     'Cross-Origin-Embedder-Policy': 'credentialless',
   };
 
+  let outDir = resolve('dist');
+
   return {
     base,
     server: { headers: coiHeaders },
@@ -122,9 +124,12 @@ export default defineConfig(({ mode }) => {
         // can be excluded from production builds.
         name: 'copy-public-without-linked-dicoms',
         apply: 'build',
+        // `--outDir` places the build inside another app (see docs/embedding.md).
+        configResolved(config) {
+          outDir = resolve(config.build.outDir);
+        },
         async closeBundle() {
           const publicDir = resolve('public');
-          const outDir = resolve('dist');
 
           await mkdir(outDir, { recursive: true });
           for (const entry of await readdir(publicDir)) {

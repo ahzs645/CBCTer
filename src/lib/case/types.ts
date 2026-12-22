@@ -1,3 +1,4 @@
+import type { CaseEdits } from './caseEdits';
 import type { StudyState } from '../../domain/types';
 import type { Vec3, VolumeAxis } from '../../types';
 import type { NativeVoxelMetadata } from '../volume/native';
@@ -107,4 +108,6 @@ export interface AnalysisManifest {
 export interface CaseMetadata {
   manifest: AnalysisManifest;
   state: StudyState;
+  /** Corrections made in the streaming viewer, when the package carries them. */
+  edits?: CaseEdits;
 }

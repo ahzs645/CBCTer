@@ -1173,5 +1173,12 @@
       "polygon": "Polygon area"
     },
     "advancedShort": "The full editor loads the whole scan and has all tools."
+  },
+  "embed": {
+    "waiting": "Waiting for the scan…",
+    "thisApp": "this record",
+    "save": "Save to {{host}}",
+    "saveHint": "Keeps your tooth outlines, notes and corrections with the scan in {{host}}.",
+    "saved": "Saved to {{host}}"
   }
 }

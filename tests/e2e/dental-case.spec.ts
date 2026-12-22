@@ -135,6 +135,67 @@ test('an embedding app hands off a complete case and preserves its analysis', as
   expect(errors).toEqual([]);
 });
 
+test('an embedding app gets the reviewed case back and is told to close', async ({
+  page,
+}) => {
+  const scanBytes = [...(await readFile(fixturePath))];
+  await page.goto('/');
+  await page.evaluate((bytes) => {
+    const frame = document.createElement('iframe');
+    frame.title = 'Embedded CBCTer';
+    frame.style.cssText = 'width:100%;height:880px;border:0';
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    window.addEventListener('message', async (event) => {
+      if (event.source !== frame.contentWindow) return;
+      seen.push(event.data?.type);
+      const send = (data: object) =>
+        frame.contentWindow?.postMessage(
+          { protocol: 1, ...data },
+          window.location.origin,
+        );
+      if (event.data?.type === 'cbcter:ready')
+        send({
+          type: 'cbcter:scan-folder',
+          label: 'Shared case',
+          host: { name: 'Records', save: true, close: true },
+          entries: [
+            {
+              name: 'shared.cbct.zip',
+              relativePath: 'shared.cbct.zip',
+              file: new File([new Uint8Array(bytes)], 'shared.cbct.zip'),
+            },
+          ],
+        });
+      if (event.data?.type === 'cbcter:save') {
+        const data = new Uint8Array(await event.data.file.arrayBuffer());
+        Object.assign(window, { saved: [...data] });
+        send({ type: 'cbcter:save-result', id: event.data.id, ok: true });
+      }
+    });
+    frame.src = '/?handoff=postmessage&lang=en';
+    document.body.replaceChildren(frame);
+  }, scanBytes);
+  const viewer = page.frameLocator('iframe[title="Embedded CBCTer"]');
+  await expect(viewer.getByTestId('progressive-viewer')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Save to Records' }).click();
+  await expect(viewer.getByTestId('save-status')).toHaveText(
+    'Saved to Records',
+  );
+  const saved = await page.evaluate(
+    () => (window as unknown as { saved: number[] }).saved,
+  );
+  const reader = await openChunkedReader({
+    blob: new Blob([new Uint8Array(saved)]),
+  });
+  const metadata = await readCaseMetadata(reader);
+  expect(metadata?.state.toothInstances?.length).toBeGreaterThan(0);
+  await viewer.getByRole('button', { name: /^Close scan/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen))
+    .toContain('cbcter:close');
+});
+
 test.describe('touch tablet', () => {
   test.use({
     hasTouch: true,

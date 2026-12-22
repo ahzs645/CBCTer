@@ -80,7 +80,7 @@ function getSession(
         response.headers.get('content-type')?.includes('text/html')
       )
         throw new Error(
-          'Model weights are unavailable. Install the selected model.',
+          'Model weights are unavailable: this copy of CBCTer does not include this anatomy model. Finding teeth works without it.',
         );
       const bytes = new Uint8Array(await response.arrayBuffer());
       const hash = await sha256(bytes);

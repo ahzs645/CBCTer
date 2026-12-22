@@ -37,10 +37,16 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
-const [{ default: React }, ReactDOM, { default: App }] = await Promise.all([
+const [
+  { default: React },
+  ReactDOM,
+  { default: App },
+  { getEmbeddedHost },
+] = await Promise.all([
   import("react"),
   import("react-dom/client"),
   import("./App"),
+  import("./app/sources/embeddedHost"),
 ]);
 
 if (originalMeasure) {
@@ -59,16 +65,21 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
   // reload loop on browsers where isolation can't be achieved.
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (window.crossOriginIsolated) return;
+    // An embedding page already sent its scan; the next opening is isolated.
+    if (getEmbeddedHost()) return;
     if (sessionStorage.getItem("coiReloaded")) return;
     sessionStorage.setItem("coiReloaded", "1");
     window.location.reload();
   });
 
-  window.addEventListener("load", () => {
+  const register = () => {
     void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
       scope: import.meta.env.BASE_URL,
     });
-  });
+  };
+  // The imports above usually outlast the page load, so the event may be past.
+  if (document.readyState === "complete") register();
+  else window.addEventListener("load", register, { once: true });
 }
 
 ReactDOM.createRoot(rootElement).render(

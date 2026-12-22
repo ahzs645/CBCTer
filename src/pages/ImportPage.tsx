@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isEmbedded } from '../app/sources/embeddedHandoff';
+import { useEmbeddedHost } from '../app/sources/embeddedHost';
 import type { ViewerApp } from '../app/useViewerApp';
 import logoUrl from '../assets/voxel-viewer-logo.svg';
 import { SavedScans } from '../components/SavedScans';
@@ -36,6 +38,7 @@ interface ImportPageProps {
 export default function ImportPage({ app }: ImportPageProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const host = useEmbeddedHost();
   const niftiInputRef = useRef<HTMLInputElement | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const [remoteUrl, setRemoteUrl] = useState('');
@@ -52,6 +55,7 @@ export default function ImportPage({ app }: ImportPageProps) {
   // Only offer the sample when this deployment ships one.
   const [sampleAvailable, setSampleAvailable] = useState(false);
   useEffect(() => {
+    if (isEmbedded()) return;
     const path =
       new URLSearchParams(window.location.search).get('sample') ||
       '/sample-cbct';
@@ -143,6 +147,32 @@ export default function ImportPage({ app }: ImportPageProps) {
       </main>
     );
   }
+
+  // Another app opens scans here; its own page is where people choose them.
+  if (isEmbedded())
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-slate-950 px-4 text-slate-100">
+        <div className="w-full max-w-md space-y-4">
+          {app.issue ? (
+            <Notice variant="error">
+              <strong className="block text-red-50">
+                {t('importPage.importErrorTitle')}
+              </strong>
+              <span className="mt-1 block">{app.issue.message}</span>
+            </Notice>
+          ) : (
+            <p role="status" className="text-center text-sm text-slate-300">
+              {t('embed.waiting')}
+            </p>
+          )}
+          {host?.canClose ? (
+            <Button variant="ghost" block onClick={() => app.resetViewer()}>
+              {t('streaming.close')}
+            </Button>
+          ) : null}
+        </div>
+      </main>
+    );
 
   return (
     <main className="min-h-screen overflow-y-auto bg-slate-950 text-slate-100">

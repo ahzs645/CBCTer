@@ -1,3 +1,4 @@
+import { sanitizeEdits } from './caseEdits';
 import { readLabels } from './compareOutlines';
 import { translateStl } from './mesh';
 import { FDI_NUMBERS } from './teeth';
@@ -446,7 +447,13 @@ export async function readCaseMetadata(
     )
       throw new Error('Invalid saved dental arch.');
   }
-  return { manifest: m, state };
+  const { edits, editsBytes } = reader.manifest.extensions.analysis;
+  if (edits !== 'analysis/edits.json' || !Number.isSafeInteger(editsBytes))
+    return { manifest: m, state };
+  const saved = JSON.parse(
+    new TextDecoder().decode(await reader.fileBytes(edits, editsBytes)),
+  );
+  return { manifest: m, state, edits: sanitizeEdits(saved) };
 }
 export function layerReader(reader: ChunkedReader, layer: CaseLayer) {
   return reader.fork({

@@ -74,6 +74,13 @@ function withCrossOriginIsolation(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  // Inside another page's frame the two headers above are not enough: the
+  // outer page would need them too. Browsers that know this header isolate
+  // the frame on its own; others ignore it.
+  headers.set(
+    'Document-Isolation-Policy',
+    'isolate-and-credentialless',
+  );
 
   return new Response(response.body, {
     status: response.status,

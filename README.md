@@ -51,6 +51,9 @@ while preserving the original foreground. See the GPU follow-up in the
 evaluation document for preprocessing and limitations. Stop Colab sessions
 after downloading their outputs.
 
+[Tooth detectors compared](docs/model-lab.md) lists the models that run in the
+browser or on a GPU, what each gives you, and how they scored on two scans.
+
 ## Commands
 
 ```bash
@@ -140,33 +143,10 @@ restorations and jaw-adjacent structures into extra fragments on this sample.
 
 ## Opening a scan from another app
 
-A page can embed the viewer and hand it a DICOM folder without uploading it
-anywhere. Load the viewer in an iframe with `?handoff=postmessage`; it posts
-`{ type: 'cbcter:ready', protocol: 1 }` to its parent, and loads the folder the
-parent sends back:
-
-```js
-frame.contentWindow.postMessage(
-  {
-    type: 'cbcter:scan-folder',
-    protocol: 1,
-    label: 'Dental CBCT 2026-02-12',
-    entries: files.map((file) => ({
-      name: file.name,
-      relativePath: file.webkitRelativePath || file.name,
-      file,
-    })),
-  },
-  viewerOrigin,
-);
-```
-
-An iframe rather than a popup: the viewer is served with
-`Cross-Origin-Opener-Policy: same-origin`, which cuts `window.opener`. The
-folder is only accepted from the parent window, and `VITE_HANDOFF_ORIGINS`
-(comma-separated) restricts which parent origins may send one. See
-`src/app/sources/embeddedHandoff.ts`. A zipped folder can also be opened
-directly with the folder picker's archive support.
+Another web app can show CBCTer in a frame, hand it a scan and get the reviewed
+case back, without uploading anything. See [docs/embedding.md](docs/embedding.md)
+for the build options and messages. A zipped folder can also be opened directly
+from the start page.
 
 ## Complete dental cases
 

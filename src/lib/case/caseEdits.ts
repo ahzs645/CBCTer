@@ -46,7 +46,7 @@ export function hasEdits(edits: CaseEdits) {
   );
 }
 
-function sanitize(value: unknown): CaseEdits {
+export function sanitizeEdits(value: unknown): CaseEdits {
   if (!value || typeof value !== 'object') return {};
   const v = value as Record<string, unknown>;
   const out: CaseEdits = {};
@@ -102,7 +102,7 @@ export async function loadCaseEdits(
         return older;
       });
     }
-    return sanitize(record?.edits);
+    return sanitizeEdits(record?.edits);
   } catch {
     return {};
   }

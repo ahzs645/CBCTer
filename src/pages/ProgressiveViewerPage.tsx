@@ -1,3 +1,5 @@
+import { useEmbeddedHost } from '../app/sources/embeddedHost';
+import { sendVersionToHost } from '../app/sources/hostSave';
 import { initialStreamState, saveStreamVersion } from '../lib/project/scanLibrary';
 import {
   Box,
@@ -69,6 +71,7 @@ import {
   caseKey,
   editsFromLinkParams,
   editsToLinkParams,
+  hasEdits,
   loadCaseEdits,
   saveCaseEdits,
   type AddedTooth,
@@ -249,6 +252,7 @@ export default function ProgressiveViewerPage({
     spacing = m.volume.spacing;
   const caseState = useMemo(() => initialStreamState(session), [session]);
   const savedLibrary = 'blob' in session.source ? session.source.library : undefined;
+  const savedEdits = savedLibrary ? savedLibrary.edits : session.caseMetadata?.edits;
   // Corrections to this read-only case: saved on this device per scan, and
   // the numbering swap and merges also travel in share links.
   const originalKey = caseKey(m.volume.sha256, m.name);
@@ -263,7 +267,7 @@ export default function ProgressiveViewerPage({
     [app.sharedEdits],
   );
   // Teeth the model missed, outlined by hand (plus one being outlined now).
-  const [addedTeeth, setAddedTeeth] = useState<AddedTooth[]>(savedLibrary?.edits?.addedTeeth ?? []);
+  const [addedTeeth, setAddedTeeth] = useState<AddedTooth[]>(savedEdits?.addedTeeth ?? []);
   const [draftTooth, setDraftTooth] = useState<
     (AddedTooth & { seed: Vec3; level: number; leaked: boolean }) | null
   >(null);
@@ -321,7 +325,7 @@ export default function ProgressiveViewerPage({
     Array<{ a: ToothInstance; b: ToothInstance; sharedMm2: number }>
   >([]);
   const [mergedPairs, setMergedPairs] = useState<Array<[string, string]>>(
-    () => linkEdits?.mergedPairs ?? savedLibrary?.edits?.mergedPairs ?? [],
+    () => linkEdits?.mergedPairs ?? savedEdits?.mergedPairs ?? [],
   );
   const teeth = useMemo(
     () => mergeTeethView(rawTeeth, mergedPairs),
@@ -366,7 +370,7 @@ export default function ProgressiveViewerPage({
   }, [rawTeeth, dimensions, spacing, labelRegion]);
   // Layers: per-tooth visibility and colour, one opacity for all outlines.
   const [hiddenTeeth, setHiddenTeeth] = useState<Set<string>>(() =>
-    new Set(savedLibrary?.edits?.hiddenTeeth ?? teeth.filter(tooth =>
+    new Set(savedEdits?.hiddenTeeth ?? teeth.filter(tooth =>
       caseState.segmentGroups.find(group => group.id === tooth.groupId)
         ?.segments.find(segment => segment.value === tooth.value)?.visible === false
     ).map(tooth => tooth.id)),
@@ -459,7 +463,9 @@ export default function ProgressiveViewerPage({
     let live = true;
     const source = savedLibrary
       ? Promise.resolve(savedLibrary.edits ?? {})
-      : loadCaseEdits(editsKey, originalKey);
+      : loadCaseEdits(editsKey, originalKey).then((draft) =>
+          hasEdits(draft) ? draft : (savedEdits ?? {}),
+        );
     void source.then((saved) => {
       if (!live) return;
       if (!linkEdits) {
@@ -476,7 +482,7 @@ export default function ProgressiveViewerPage({
     return () => {
       live = false;
     };
-  }, [editsKey, originalKey, linkEdits, savedLibrary]);
+  }, [editsKey, originalKey, linkEdits, savedLibrary, savedEdits]);
   useEffect(() => {
     // A saved version is immutable. Only files opened outside the library
     // get an automatic draft, so it cannot leak into a previous version.
@@ -894,6 +900,8 @@ export default function ProgressiveViewerPage({
       record: StudyMeasurement;
     }>
   >([]);
+  const host = useEmbeddedHost();
+  const hostName = host?.name || t('embed.thisApp');
   const [savingVersion, setSavingVersion] = useState(false);
   const [versionMessage, setVersionMessage] = useState('');
   const saveVersion = async () => {
@@ -910,6 +918,11 @@ export default function ProgressiveViewerPage({
         caseView: { cursor: [cursor.x, cursor.y, cursor.z], axis, windowLevel: wl, zoom, invert },
         measurements: [...caseState.measurements, ...measurements.map(m => m.record)],
       }, { swapSides, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity });
+      if (host?.canSave) {
+        await sendVersionToHost(result);
+        setVersionMessage(t('embed.saved', { host: hostName }));
+        return;
+      }
       setVersionMessage(result.addedBytes
         ? t('library.saved', { added: Math.ceil(result.addedBytes / 1024).toLocaleString() })
         : t('library.unchanged'));
@@ -2147,10 +2160,17 @@ export default function ProgressiveViewerPage({
         onClick={() => void saveVersion()}
         className="min-h-11 w-full rounded border border-sky-700 bg-sky-950 px-2.5 text-xs font-medium text-sky-200 hover:bg-sky-900 disabled:opacity-50"
       >
-        {savingVersion ? t('compare.saving') : t('library.save')}
+        {savingVersion
+          ? t('compare.saving')
+          : host?.canSave
+            ? t('embed.save', { host: hostName })
+            : t('library.save')}
       </button>
       <p role="status" data-testid="save-status" className="break-words text-xs leading-4 text-slate-400">
-        {versionMessage || t('library.saveHint')}
+        {versionMessage ||
+          (host?.canSave
+            ? t('embed.saveHint', { host: hostName })
+            : t('library.saveHint'))}
       </p>
     </div>
   );

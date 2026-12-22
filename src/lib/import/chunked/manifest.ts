@@ -20,7 +20,13 @@ export interface ChunkedManifest {
   generator: string;
   source: { format: string; formatLabel: string };
   extensions?: {
-    analysis?: { version: 1; manifest: 'analysis/manifest.json' };
+    analysis?: {
+      version: 1;
+      manifest: 'analysis/manifest.json';
+      /** Corrections from the streaming viewer; older readers ignore them. */
+      edits?: 'analysis/edits.json';
+      editsBytes?: number;
+    };
   };
   volume: NativeVoxelMetadata & {
     byteOrder: 'little-endian';

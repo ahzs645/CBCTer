@@ -15,6 +15,13 @@ import type { DicomImportEngine } from '../domain/types';
 import { loadSample as loadSampleVolume } from './sources/sampleBridge';
 import { loadNifti } from './sources/niftiLoader';
 import {
+  CLOSE_MESSAGE,
+  ERROR_MESSAGE,
+  getEmbeddedHost,
+  OPENED_MESSAGE,
+  tellHost,
+} from './sources/embeddedHost';
+import {
   isHandoffRequested,
   listenForHandoff,
 } from './sources/embeddedHandoff';
@@ -195,6 +202,7 @@ export function useViewerApp({
         activeSession.current = loaded.volume.chunked ?? null;
         setIssue(null);
         setVolume(loaded.volume);
+        tellHost(OPENED_MESSAGE);
         setSourceUrl(shareUrl ?? null);
         setPrepared3D(loaded.prepared3D);
         setProgress({
@@ -211,7 +219,9 @@ export function useViewerApp({
         if (importGeneration !== generation.current || isAbortError(error))
           return false;
 
-        setIssue(makeImportIssue(error));
+        const failure = makeImportIssue(error);
+        setIssue(failure);
+        tellHost(ERROR_MESSAGE, { message: failure.message });
         setProgress({
           stage: ImportStage.Error,
           detailKey: 'importStatus.progress.importFailed',
@@ -478,7 +488,11 @@ export function useViewerApp({
     mprZoom: viewer.mprZoom,
     prepared3D,
     progress,
-    resetViewer,
+    // Closing the scan inside another app means leaving the viewer.
+    resetViewer: () => {
+      if (getEmbeddedHost()?.canClose) tellHost(CLOSE_MESSAGE);
+      else resetViewer();
+    },
     selectedAxis: viewer.selectedAxis,
     selectedSeriesId,
     selectSeries,

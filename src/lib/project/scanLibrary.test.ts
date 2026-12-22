@@ -12,6 +12,7 @@ import {
   saveStreamVersion,
   latestForVolume,
   savedSource,
+  versionPackage,
   deleteLibraryScan,
   openVersionWorkspace,
   initialStreamState,
@@ -155,6 +156,13 @@ it('shares a scan across streaming and editing and keeps draft corrections out o
   const after = await savedSource(corrected.version.id);
   expect('blob' in before && before.library?.edits).toEqual({});
   expect('blob' in after && after.library?.edits?.swapSides).toBe(true);
+  const packed = await versionPackage(corrected.version.id);
+  const reader = await openChunkedReader({ blob: packed });
+  expect((await readCaseMetadata(reader))?.edits).toEqual({
+    swapSides: true,
+    hiddenTeeth: ['stable-tooth-11'],
+  });
+  expect((await reader.materialize()).length).toBe(volume.voxels.length);
   const reopened = await openVersionWorkspace(first.version.id, volume);
   expect(reopened.predictions).toEqual(workspace.predictions);
   await saveEditorVersion(volume, {

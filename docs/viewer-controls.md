@@ -25,6 +25,12 @@ Everything is reference-only; it is not a diagnostic device.
   1100 px wide (tablets in portrait) it starts hidden; open it from the
   toolbar.
 
+- **Whole mouth**: *Panorama* draws the outlined teeth along their arch; tap a
+  tooth for its cross-section. *Teeth in 3D* can open the jaw and spread the
+  teeth apart. On phones, *Scroll slices by tilting* pages slices as you tip the device.
+- **Find teeth** runs the tooth detector on a scan without outlines. Once there
+  are outlines the same button reads *Review teeth*.
+
 ### Keyboard shortcuts
 
 | Keys | Action |

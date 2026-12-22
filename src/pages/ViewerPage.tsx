@@ -1,3 +1,5 @@
+import { useEmbeddedHost } from '../app/sources/embeddedHost';
+import { sendVersionToHost } from '../app/sources/hostSave';
 import {
   BUNDLED_DETECTOR,
   type DetectorEvent,
@@ -3524,6 +3526,10 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
     }
   };
 
+  const host = useEmbeddedHost();
+  const saveCaseLabel = host?.canSave
+    ? t('embed.save', { host: host.name || t('embed.thisApp') })
+    : t('dental.viewer.saveCase');
   const persistLocalProject = async (state: StudyState, caseView: StudyState['caseView']) => {
     const surfaces = await Promise.all(
       Object.entries(surfaceBlobs).map(async ([id, blob]) => ({
@@ -3562,6 +3568,11 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       if (studyStateRef.current.analysisModels === saving.analysisModels)
         setUnsavedModel(false);
       setSavedState(saving);
+      if (host?.canSave) {
+        await sendVersionToHost(result);
+        setCaseStatus(t('embed.saved', { host: host.name || t('embed.thisApp') }));
+        return;
+      }
       setCaseStatus(t('dental.viewer.caseSaved'));
       const kb = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString();
       setLocalSize(
@@ -5452,7 +5463,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                 disabled={savingCase}
                 onClick={() => void saveLocalProject()}
               >
-                {t('dental.viewer.saveCase')}
+                {saveCaseLabel}
               </Button>
               {caseStatus && (
                 <span
@@ -5572,7 +5583,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           disabled={savingCase}
           onClick={() => void saveLocalProject()}
         >
-          {t('dental.viewer.saveCase')}
+          {saveCaseLabel}
         </Button>
         {caseStatus && (
           <span

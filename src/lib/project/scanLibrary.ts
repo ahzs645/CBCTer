@@ -1,4 +1,11 @@
-import { zipSync, unzipSync, type Zippable } from 'fflate';
+import {
+  Zip,
+  ZipDeflate,
+  ZipPassThrough,
+  zipSync,
+  unzipSync,
+  type Zippable,
+} from 'fflate';
 import { db } from '../../local-dexie/db';
 import {
   createEmptyStudyState,
@@ -14,6 +21,9 @@ import {
 import { bindVolume, geometryHash, identityAffine } from '../case/binding';
 import { hasEdits, type CaseEdits } from '../case/caseEdits';
 import type { AnalysisManifest, CaseWorkspace } from '../case/types';
+import { blobSource } from '../import/byteSource';
+import { scanPackageFileName } from '../import/scanPackage';
+import { readZipEntry, readZipIndex } from '../import/zipIndex';
 import { decodeChunk, sha256 } from '../import/chunked/codec';
 import {
   openChunkedReader,
@@ -395,6 +405,58 @@ export async function savedSource(
 ): Promise<PackageSourceDescriptor> {
   const { scan, root, study, edits, blocks } = await readVersion(id);
   return descriptor(scan, id, study, edits, root, blocks);
+}
+
+/**
+ * One version as a package file: the scan with this version's results and
+ * corrections, readable by any copy of the viewer.
+ */
+export async function versionPackage(id: string): Promise<File> {
+  const { scan, root, study, edits, blocks } = await readVersion(id);
+  const { library } = await descriptor(scan, id, study, edits, root, blocks);
+  const parts: BlobPart[] = [];
+  let failed: Error | null = null;
+  const zip = new Zip((error, data) => {
+    if (error) failed = error;
+    else parts.push(new Blob([data as Uint8Array<ArrayBuffer>]));
+  });
+  const add = (name: string, data: Uint8Array) => {
+    // Chunks must stay stored: they are read by byte range.
+    const entry = /\.(zst|png)$/.test(name)
+      ? new ZipPassThrough(name)
+      : new ZipDeflate(name, { level: 6 });
+    zip.add(entry);
+    entry.push(data, true);
+  };
+  const source = blobSource(scan.blob);
+  for (const entry of await readZipIndex(source))
+    if (entry.name !== 'cbct-scan.json')
+      add(entry.name, await readZipEntry(source, entry));
+  for (const [name, blob] of Object.entries(library.files))
+    add(name, new Uint8Array(await blob.arrayBuffer()));
+  const withEdits = hasEdits(edits);
+  const editsData = bytes(edits);
+  if (withEdits) add('analysis/edits.json', editsData);
+  add(
+    'cbct-scan.json',
+    bytes({
+      ...scan.manifest,
+      extensions: {
+        analysis: {
+          version: 1,
+          manifest: manifestName,
+          ...(withEdits
+            ? { edits: 'analysis/edits.json', editsBytes: editsData.length }
+            : {}),
+        },
+      },
+    }),
+  );
+  zip.end();
+  if (failed) throw failed;
+  return new File(parts, scanPackageFileName(scan.manifest.name), {
+    type: 'application/zip',
+  });
 }
 
 export async function latestForVolume(volume: LoadedVolume) {
