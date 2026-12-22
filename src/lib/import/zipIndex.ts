@@ -130,10 +130,11 @@ async function inflateRaw(
   return inflateSync(compressed, { out: new Uint8Array(size) });
 }
 
-export async function readZipEntry(
+/** Where an entry's (possibly compressed) bytes are in the archive. */
+export async function zipEntryRange(
   blob: ZipSource,
   entry: ZipIndexEntry,
-): Promise<Uint8Array> {
+): Promise<[number, number]> {
   const header = await readRange(
     blob,
     entry.localHeaderOffset,
@@ -147,16 +148,19 @@ export async function readZipEntry(
   if (view.getUint32(0, true) !== LOCAL_SIGNATURE) {
     throw new Error(`Corrupt ZIP entry header for ${entry.name}.`);
   }
-  const dataStart =
+  const start =
     entry.localHeaderOffset +
     30 +
     view.getUint16(26, true) +
     view.getUint16(28, true);
-  const compressed = await readRange(
-    blob,
-    dataStart,
-    dataStart + entry.compressedSize,
-  );
+  return [start, start + entry.compressedSize];
+}
+
+export async function readZipEntry(
+  blob: ZipSource,
+  entry: ZipIndexEntry,
+): Promise<Uint8Array> {
+  const compressed = await readRange(blob, ...(await zipEntryRange(blob, entry)));
   const data =
     entry.method === 0
       ? compressed

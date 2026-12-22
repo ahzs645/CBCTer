@@ -24,6 +24,30 @@ export function blobSource(blob: Blob): ByteSource {
     },
   };
 }
+/** A window onto another source, for a scan stored inside a larger file. */
+export function rangeSource(
+  source: ByteSource,
+  part?: [number, number],
+): ByteSource {
+  if (!part) return source;
+  const [from, to] = part;
+  if (!(from >= 0 && to > from && to <= source.size))
+    throw new Error('Invalid byte range.');
+  return {
+    size: to - from,
+    get bytesRead() {
+      return source.bytesRead;
+    },
+    set bytesRead(value) {
+      source.bytesRead = value;
+    },
+    read(start, end) {
+      if (start < 0 || end < start || end > to - from)
+        return Promise.reject(new Error('Invalid byte range.'));
+      return source.read(from + start, from + end);
+    },
+  };
+}
 const RANGE_UNSUPPORTED =
   'This server does not expose byte ranges. Download the package and open the ZIP file instead.';
 /**

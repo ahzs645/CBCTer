@@ -32,6 +32,7 @@ export function ScanComparePanel({
   numbers = 0,
   onFix,
   onOpen,
+  others = [],
   onClose,
   onShowBoth,
   onGoToTooth,
@@ -55,6 +56,8 @@ export function ScanComparePanel({
   /** Take over the numbers and put left and right the right way round. */
   onFix: () => void;
   onOpen: () => void;
+  /** The other scans of the same file, compared with one tap. */
+  others?: Array<{ id: string; name: string; onCompare: () => void }>;
   onClose: () => void;
   onShowBoth: () => void;
   onGoToTooth: (id: string) => void;
@@ -64,6 +67,19 @@ export function ScanComparePanel({
   if (!scanName)
     return (
       <div className="space-y-2 text-xs text-slate-300">
+        {others.map((other) => (
+          <Button
+            key={other.id}
+            variant="primary"
+            className="min-h-9 touch-target w-full px-2.5 text-xs"
+            disabled={busy}
+            onClick={other.onCompare}
+          >
+            <span className="truncate">
+              {t('scanSet.compareWith', { name: other.name })}
+            </span>
+          </Button>
+        ))}
         <Button
           variant="secondary"
           className="min-h-9 touch-target w-full px-2.5 text-xs"

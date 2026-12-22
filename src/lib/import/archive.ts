@@ -4,6 +4,7 @@ import {
   ScanFolderSourceKind,
 } from '../../types';
 import { inferMimeType, isZipFile, normalizeArchivePath } from './fileTypes';
+import { SCAN_SET_MANIFEST } from './scanSet';
 import { readZipIndex } from './zipIndex';
 
 const SCAN_PACKAGE_MANIFEST_NAME = 'cbct-scan.json';
@@ -15,7 +16,11 @@ const SCAN_PACKAGE_MANIFEST_NAME = 'cbct-scan.json';
 async function isScanPackageZip(entry: ScanFolderEntry): Promise<boolean> {
   try {
     const index = await readZipIndex(entry.file);
-    return index.some((item) => item.name === SCAN_PACKAGE_MANIFEST_NAME);
+    return index.some(
+      (item) =>
+        item.name === SCAN_PACKAGE_MANIFEST_NAME ||
+        item.name === SCAN_SET_MANIFEST,
+    );
   } catch {
     return false;
   }

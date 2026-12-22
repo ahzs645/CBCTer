@@ -92,6 +92,8 @@ export interface ViewerApp {
   openSavedVersion: (id: string) => Promise<void>;
   /** Open a single ZIP: a vendor export zipped up, or a `.cbct.zip` package. */
   openArchive: (file: File) => Promise<void>;
+  /** Open another scan of a file that holds several. */
+  openGroupScan: (index: number) => Promise<void>;
   /** Reopen the current scan package at another resolution level. */
   openPackageLevel: (level: 'full' | 'half') => Promise<void>;
   resetViewer: () => void;
@@ -442,12 +444,27 @@ export function useViewerApp({
       if (activeSession.current !== session) return;
       activeSession.current = null;
       session.dispose();
-      setVolume(full);
+      setVolume({ ...full, scanGroup: volume?.scanGroup });
       setCaseWorkspace(full.caseWorkspace ?? null);
       setPrepared3D(prepareVolumeFor3D(full));
       return;
     }
     if (currentSource) await loadSource(currentSource, { packageLevel: level });
+  };
+
+  const openGroupScan = async (index: number) => {
+    const group = volume?.scanGroup;
+    const scan = group?.scans[index];
+    if (!scan || busy || index === group.index) return;
+    await loadSource(
+      {
+        kind: ScanFolderSourceKind.FileList,
+        label: sourceLabel,
+        entries: [scan],
+      },
+      undefined,
+      sourceUrl ?? undefined,
+    );
   };
 
   const selectSeries = async (seriesId: string) => {
@@ -522,6 +539,7 @@ export function useViewerApp({
     openNifti,
     openSavedVersion,
     openArchive,
+    openGroupScan,
     openPackageLevel,
     updateCursor: viewer.updateCursor,
     setCursor: viewer.setCursor,

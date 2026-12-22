@@ -5,6 +5,7 @@ import {
   type PatientAxes,
 } from '../../../types';
 import type { NativeVoxelMetadata } from '../../volume/native';
+import { validStep } from './rounding';
 export interface ChunkInfo {
   file: string;
   start: Vec3;
@@ -34,7 +35,8 @@ export interface ChunkedManifest {
     layout: 'x-fastest';
     blockSize: Vec3;
     codec: 'zstd';
-    filter: 'x-delta-byte-shuffle' | 'interp-2x';
+    /** `-rounded`: blocks hold step numbers (see rounding.ts). */
+    filter: 'x-delta-byte-shuffle' | 'interp-2x' | 'interp-2x-rounded';
     sha256: string;
     chunks: ChunkInfo[];
   };
@@ -138,7 +140,14 @@ export function parseChunkedManifest(text: string): ChunkedManifest {
     v.byteOrder !== 'little-endian' ||
     v.layout !== 'x-fastest' ||
     v.codec !== 'zstd' ||
-    v.filter !== (predicted ? 'interp-2x' : 'x-delta-byte-shuffle') ||
+    v.filter !==
+      (!predicted
+        ? 'x-delta-byte-shuffle'
+        : v.rounding
+          ? 'interp-2x-rounded'
+          : 'interp-2x') ||
+    (v.rounding !== undefined &&
+      !validStep(v.rounding?.step, v.paddingValue)) ||
     !vec(v.blockSize) ||
     v.blockSize.some((n) => n !== 64) ||
     !hash(v.sha256) ||

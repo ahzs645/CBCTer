@@ -15,6 +15,8 @@ export interface LoadedDataSourceFile {
   file: File;
   archiveKind?: ScanFolderEntry['archiveKind'];
   remoteUrl?: string;
+  remotePart?: ScanFolderEntry['remotePart'];
+  group?: ScanFolderEntry[];
 }
 
 export interface ImportPipelineResult {
@@ -37,6 +39,8 @@ export function filesToScanFolderSource(
     file: item.file,
     ...(item.archiveKind ? { archiveKind: item.archiveKind } : {}),
     ...(item.remoteUrl ? { remoteUrl: item.remoteUrl } : {}),
+    ...(item.remotePart ? { remotePart: item.remotePart } : {}),
+    ...(item.group ? { group: item.group } : {}),
   }));
   return {
     kind: ScanFolderSourceKind.FileList,
@@ -143,6 +147,8 @@ export async function importDataSources(
           // Keeps scan-package zips marked so they stay zipped.
           ...(entry.archiveKind ? { archiveKind: entry.archiveKind } : {}),
           ...(entry.remoteUrl ? { remoteUrl: entry.remoteUrl } : {}),
+          ...(entry.remotePart ? { remotePart: entry.remotePart } : {}),
+          ...(entry.group ? { group: entry.group } : {}),
         })),
       );
       continue;

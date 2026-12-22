@@ -1,5 +1,5 @@
 import type { Vec3 } from '../../../types';
-import { blobSource, httpSource, type ByteSource } from '../byteSource';
+import { blobSource, httpSource, rangeSource, type ByteSource } from '../byteSource';
 import { readZipIndex, readZipEntry } from '../zipIndex';
 import { displaySample } from '../../volume/native';
 import {
@@ -9,6 +9,7 @@ import {
   decodeDetail,
   sha256,
 } from './codec';
+import { fromSteps } from './rounding';
 import {
   parseChunkedManifest,
   type ChunkInfo,
@@ -23,7 +24,8 @@ export type PackageSourceDescriptor =
         edits?: import('../../case/caseEdits').CaseEdits;
       };
     }
-  | { url: string }
+  /** `part`: the bytes of one scan inside a file that holds several. */
+  | { url: string; part?: [number, number] }
   | { files: Record<string, File> };
 export interface ChunkReadStats {
   bytesRead: number;
@@ -80,7 +82,7 @@ export class ChunkedReader {
     for (let index = 0; index < v.chunks.length; index++) {
       const [x, y, z] = v.chunks[index].start.map((n) => n / 2);
       const [w, h, d] = baseShape(v.chunks[index].shape);
-      const words = await this.base(index);
+      const words = fromSteps(await this.base(index), v);
       let from = 0;
       for (let k = 0; k < d; k++)
         for (let j = 0; j < h; j++) {
@@ -143,11 +145,14 @@ export class ChunkedReader {
       const data = await this.readEntry(c.file, c.bytes);
       const v = this.manifest.volume;
       const words =
-        v.filter === 'interp-2x'
-          ? await decodeDetail(
-              data,
-              await this.base(v.chunks.indexOf(c)),
-              c.shape,
+        v.filter !== 'x-delta-byte-shuffle'
+          ? fromSteps(
+              await decodeDetail(
+                data,
+                await this.base(v.chunks.indexOf(c)),
+                c.shape,
+                v,
+              ),
               v,
             )
           : await decodeChunk(data, c.shape, v.dtype);
@@ -290,7 +295,7 @@ export async function openChunkedReader(
   } else {
     const bytes =
       'url' in descriptor
-        ? await httpSource(descriptor.url)
+        ? rangeSource(await httpSource(descriptor.url), descriptor.part)
         : blobSource(descriptor.blob);
     source = bytes;
     const index = await readZipIndex(bytes);

@@ -53,6 +53,10 @@ export interface ScanFolderEntry {
   archiveKind?: 'cbct-package';
   /** Remote package stays on the server; only byte ranges are fetched. */
   remoteUrl?: string;
+  /** The bytes of this scan in a remote file that holds several. */
+  remotePart?: [number, number];
+  /** Every scan of the file this one came from, itself included. */
+  group?: ScanFolderEntry[];
 }
 
 export interface ScanFolderSource {
@@ -122,6 +126,8 @@ export interface LoadedVolume {
   caseWorkspace?: CaseWorkspace;
   /** Dense preview only; full-resolution reads belong to this session. */
   chunked?: ChunkedSession;
+  /** Set when the file holds several scans: all of them, and which is open. */
+  scanGroup?: { scans: ScanFolderEntry[]; index: number };
 }
 
 export interface VolumeSeriesChoice {

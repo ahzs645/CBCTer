@@ -135,6 +135,8 @@ interface ViewerSidebarProps {
   measuresPanel?: ReactNode;
   /** Extra controls in the study card (e.g. the package resolution switch). */
   studyExtra?: ReactNode;
+  /** Above everything else, e.g. which scan of the file is open. */
+  top?: ReactNode;
 }
 
 export function ViewerSidebar({
@@ -209,6 +211,7 @@ export function ViewerSidebar({
   chartPanel,
   measuresPanel,
   studyExtra,
+  top,
 }: ViewerSidebarProps) {
   const { t } = useTranslation();
   const running = [
@@ -239,6 +242,7 @@ export function ViewerSidebar({
 
   return (
     <aside className="min-h-0 min-w-0 overflow-y-auto bg-slate-950">
+      {top}
       {running.map((job) => (
         <div
           key={job.label}

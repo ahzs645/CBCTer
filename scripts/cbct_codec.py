@@ -3,6 +3,7 @@
 Version 2 blocks are X differences; version 3 blocks ("interp-2x") are
 predicted from the half-size preview. The browser code in
 src/lib/import/chunked/interp.ts is the reference; both restore the same words.
+Blocks of rounded copies ("interp-2x-rounded") hold step numbers.
 """
 import struct
 
@@ -137,15 +138,27 @@ def block_reader(archive, manifest):
     kind = (manifest.get('format'), manifest.get('version'), v.get('codec'), v.get('filter'), v.get('byteOrder'), v.get('layout'))
     if kind == ('cbcter-scan', 2, 'zstd', 'x-delta-byte-shuffle', 'little-endian', 'x-fastest'):
         return lambda index, chunk: decode_x_delta(archive.read(chunk['file']), chunk['shape'], v['dtype'])
-    if kind != ('cbcter-scan', 3, 'zstd', 'interp-2x', 'little-endian', 'x-fastest'):
+    rounding = v.get('rounding')
+    if kind != ('cbcter-scan', 3, 'zstd', 'interp-2x-rounded' if rounding else 'interp-2x', 'little-endian', 'x-fastest'):
         raise ValueError('Export a Scan only package in the compact format from CBCTer.')
     packed = archive.read(preview['file'])
     starts = np.cumsum([0] + preview['frames'])
     if len(starts) != len(v['chunks']) + 1 or starts[-1] != len(packed):
         raise ValueError('Invalid preview')
 
+    padding = v['paddingValue']
+    if rounding and padding is not None:
+        padding = -32768 if v['dtype'] == 'int16' else 65535
+
     def read(index, chunk):
         base = decode_interp(packed[starts[index]:starts[index+1]], [-(-n//2) for n in chunk['shape']],
-                             v['dtype'], v['paddingValue'], 2)
-        return decode_interp(archive.read(chunk['file']), chunk['shape'], v['dtype'], v['paddingValue'], 1, base)
+                             v['dtype'], padding, 2)
+        words = decode_interp(archive.read(chunk['file']), chunk['shape'], v['dtype'], padding, 1, base)
+        if not rounding:
+            return words
+        step = rounding['step']
+        value = words.astype(np.int64)*step + step//2
+        if padding is not None:
+            value[words == padding] = v['paddingValue']
+        return value.astype(words.dtype)
     return read

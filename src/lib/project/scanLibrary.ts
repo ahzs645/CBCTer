@@ -18,7 +18,7 @@ import {
   readCaseMetadata,
   readCaseWorkspace,
 } from '../case/archive';
-import { bindVolume, geometryHash, identityAffine } from '../case/binding';
+import { bindVolume, emptyAnalysis, identityAffine } from '../case/binding';
 import { hasEdits, type CaseEdits } from '../case/caseEdits';
 import type { AnalysisManifest, CaseWorkspace } from '../case/types';
 import { blobSource } from '../import/byteSource';
@@ -66,6 +66,12 @@ const manifestName = 'analysis/manifest.json';
 const pack = (files: Zippable) =>
   zipSync(files, { mtime: new Date(2000, 0, 1) });
 const streamResults = new WeakMap<ChunkedSession, string>();
+
+/** The library's key for an open scan, streamed or fully loaded. */
+export async function scanFingerprint(volume: LoadedVolume) {
+  const v = volume.chunked?.manifest.volume;
+  return v ? scanKey(v.sha256, v) : editorKey(volume);
+}
 
 async function editorKey(volume: LoadedVolume) {
   const binding = await bindVolume(volume);
@@ -386,21 +392,7 @@ export async function saveStreamVersion(
   if (scan.key !== key) throw new Error('Invalid scan fingerprint.');
   const manifest: AnalysisManifest = session.caseMetadata
     ? structuredClone(session.caseMetadata.manifest)
-    : {
-        format: 'cbcter-analysis',
-        version: 1,
-        scanSha256: v.sha256,
-        geometrySha256: await geometryHash(v),
-        studyFile: 'study.json',
-        studySha256: '',
-        layers: [],
-        surfaces: [],
-        sourceGrid: {
-          dimensions: v.dimensions,
-          spacing: v.spacing,
-          toNative: identityAffine,
-        },
-      };
+    : await emptyAnalysis(v);
   const result = await commit(
     scan,
     bytes(state),

@@ -1,6 +1,7 @@
 import type { LoadedVolume, Vec3 } from '../../types';
 import { sha256 } from '../import/chunked/codec';
-import type { Affine, ScanBinding } from './types';
+import type { NativeVoxelMetadata } from '../volume/native';
+import type { AnalysisManifest, Affine, ScanBinding } from './types';
 const rawHashes = new WeakMap<ArrayBufferView, Promise<string>>();
 export const identityAffine: Affine = [
   1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
@@ -24,6 +25,26 @@ export async function geometryHash(geometry: ScanBinding['geometry']) {
       ]),
     ),
   );
+}
+/** An analysis of a scan with no outlines yet, on the scan's own grid. */
+export async function emptyAnalysis(
+  v: NativeVoxelMetadata & { sha256: string },
+): Promise<AnalysisManifest> {
+  return {
+    format: 'cbcter-analysis',
+    version: 1,
+    scanSha256: v.sha256,
+    geometrySha256: await geometryHash(v),
+    studyFile: 'study.json',
+    studySha256: '',
+    layers: [],
+    surfaces: [],
+    sourceGrid: {
+      dimensions: v.dimensions,
+      spacing: v.spacing,
+      toNative: identityAffine,
+    },
+  };
 }
 function cachedHash(array: ArrayBufferView) {
   let hash = rawHashes.get(array);

@@ -1,4 +1,5 @@
-import { httpSource } from '../../byteSource';
+import { httpSource, rangeSource } from '../../byteSource';
+import { readScanSet } from '../../scanSet';
 import { ChunkedSession } from '../../chunked/session';
 import type { ScanFolderEntry, ScanFolderSource } from '../../../../types';
 import { prepareVolumeFor3D } from '../../../volume';
@@ -49,7 +50,7 @@ async function readPackage(
   const zipEntry = findPackageZip(source);
   if (zipEntry) {
     const zipSource = zipEntry.remoteUrl
-      ? await httpSource(zipEntry.remoteUrl)
+      ? rangeSource(await httpSource(zipEntry.remoteUrl), zipEntry.remotePart)
       : zipEntry.file;
     const index = await readZipIndex(zipSource);
     const byName = new Map(index.map((item) => [item.name, item]));
@@ -62,7 +63,7 @@ async function readPackage(
     if (JSON.parse(manifestText).version >= 2) {
       const session = new ChunkedSession(
         zipEntry.remoteUrl
-          ? { url: zipEntry.remoteUrl }
+          ? { url: zipEntry.remoteUrl, part: zipEntry.remotePart }
           : { blob: zipEntry.file },
       );
       const preview = await session.initialize(
@@ -141,7 +142,13 @@ async function parseScanPackage(
   source: ScanFolderSource,
   options?: ImportParseOptions,
 ): Promise<ParsedImportResult> {
-  const packageData = await readPackage(source, options);
+  const zip = findPackageZip(source);
+  // Several scans in one file: open the first, remember the others.
+  const scans = zip && (zip.group ?? (await readScanSet(zip)));
+  const packageData = await readPackage(
+    scans && !zip.group ? { ...source, entries: [scans[0]] } : source,
+    options,
+  );
   const volume =
     'loadedVolume' in packageData
       ? packageData.loadedVolume
@@ -151,6 +158,13 @@ async function parseScanPackage(
           packageData.headerFileName,
           packageData.level,
         );
+  if (scans) {
+    const path = zip.group ? zip.relativePath : scans[0].relativePath;
+    volume.scanGroup = {
+      scans,
+      index: scans.findIndex((scan) => scan.relativePath === path),
+    };
+  }
   return {
     meta: volume.meta,
     loaded: {

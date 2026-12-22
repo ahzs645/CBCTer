@@ -24,6 +24,54 @@ in the library is converted in the background after its next save.
 Every voxel of both was compared after conversion and is identical. What is
 left is nearly all scanner noise, which no lossless format can remove.
 
+## Smaller copies for sharing
+
+The export dialog offers **Exact** (the default) and **Smaller**. Smaller
+rounds every value before coding it. This cannot be undone, so keep an exact
+copy as the record.
+
+The step is chosen per scan: the largest power of two that is at most a
+quarter of the scanner noise in the quieter parts of that scan (median second
+difference along X per block, lower quartile over about 24 blocks). A scan
+with too little noise for a step of 2 stays exact.
+
+| Example | Noise (sd) | Step | Largest change | Exact | **Smaller** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OneVolume 340³ | 222 | 32 | 16 | 38.4 MB | **19 MB** |
+| Sidexis, 512 × 512 × 511 | 47 | 8 | 4 | 129.1 MB | **79 MB** |
+
+Measured on both: the noise grows by about 0.1 %, no pixel moves by more than
+one of 256 grey levels at the default window, the hard-tissue surface moves by
+a median of about 1.5 µm, and mean tooth densities by less than 0.5.
+
+`volume.rounding.step` records the step, and `volume.filter` becomes
+`interp-2x-rounded`. A value becomes `floor(value / step) × step + step / 2`;
+padding is left alone. Blocks and preview store `floor(value / step)`, with
+padding as −32768 (signed) or 65535 (unsigned). All hashes are of the restored,
+rounded words. A rounded copy is never rounded again.
+
+## Several scans in one file
+
+The dialog can put more scans into the same file: the other scans of the open
+file, the one being compared, saved scans, or any scan file. The result is a
+ZIP that stores ordinary packages:
+
+```text
+CBCT_scans_20261222.cbct.zip
+├── cbct-scans.json
+└── scans/
+    ├── 1-CT_20250826132733.cbct.zip
+    └── 2-CT_20260414110156.cbct.zip
+```
+
+`cbct-scans.json` has `format: "cbcter-scan-set"`, `version: 1` and `scans`,
+a list with `file`, `name`, `dimensions`, `spacing` and, for smaller copies,
+`roundedStep`. Members are stored, not compressed, so each is read in place by
+byte range, locally or from a link. CBCTer opens the first, switches between
+them, and compares them with one tap. Older copies cannot open such a file, but
+unzipping it gives scans that open on their own. Files are limited to 16 scans
+and 4 GB.
+
 See [streaming validation and rollout](streaming-validation.md) for the
 source audit, complete voxel comparisons, measured package sizes, and
 browser results. The legacy results below are sampled comparisons of the

@@ -4,6 +4,7 @@ import { VolumeAxis, type LoadedVolume, type Vec3 } from '../../../types';
 import { displaySample, type NativeVoxelVolume } from '../../volume/native';
 import type { ScanPackageOptions } from '../scanPackage';
 import { encodeScanBlock, sha256 } from './codec';
+import { inOrder, type EncodeBlock } from './encodePool';
 import {
   blockDescriptors,
   chunkFile,
@@ -11,6 +12,12 @@ import {
   parseChunkedManifest,
   type ChunkedManifest,
 } from './manifest';
+export interface RepackProgress {
+  /** Defaults to encoding on the current thread. */
+  encode?: EncodeBlock;
+  /** 0 to 1. */
+  onProgress?: (done: number) => void;
+}
 export function joinBytes(parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
   let at = 0;
@@ -23,6 +30,7 @@ export function joinBytes(parts: Uint8Array[]): Uint8Array {
 export async function buildChunkedPackage(
   volume: Pick<LoadedVolume, 'voxels' | 'meta' | 'native'>,
   options: ScanPackageOptions,
+  progress?: RepackProgress,
 ): Promise<{ blob: Blob; manifest: ChunkedManifest }> {
   if (options.contents === 'half')
     throw new Error(
@@ -58,7 +66,19 @@ export async function buildChunkedPackage(
   const files: Zippable = {};
   const chunks: ChunkedManifest['volume']['chunks'] = [];
   const frames: Uint8Array[] = [];
-  for (const { start, shape } of blockDescriptors(m.dimensions)) {
+  const encode = progress?.encode ?? encodeScanBlock;
+  const descriptors = blockDescriptors(m.dimensions);
+  const blocks = inOrder<
+    Awaited<ReturnType<EncodeBlock>> & { start: Vec3; shape: Vec3; hash: string }
+  >(8, ({ detail, base, start, shape, hash }) => {
+    const file = chunkFile(3, chunks.length);
+    // Already-compressed blocks are ZIP-stored for independent reads.
+    files[file] = [detail, { level: 0 }];
+    frames.push(base);
+    chunks.push({ file, start, shape, bytes: detail.length, sha256: hash });
+    progress?.onProgress?.(chunks.length / descriptors.length);
+  });
+  for (const { start, shape } of descriptors) {
     const words =
       m.dtype === 'int16'
         ? new Int16Array(shape[0] * shape[1] * shape[2])
@@ -77,23 +97,13 @@ export async function buildChunkedPackage(
         displayMax = Math.max(displayMax, value);
       }
     }
-    const { detail, base } = await encodeScanBlock(
-      words,
-      shape,
-      m.paddingValue,
+    await blocks.add(
+      Promise.all([encode(words, shape, m), sha256(words)]).then(
+        ([block, hash]) => ({ ...block, start, shape, hash }),
+      ),
     );
-    const file = chunkFile(3, chunks.length);
-    // Already-compressed blocks are ZIP-stored for independent reads.
-    files[file] = [detail, { level: 0 }];
-    frames.push(base);
-    chunks.push({
-      file,
-      start,
-      shape,
-      bytes: detail.length,
-      sha256: await sha256(words),
-    });
   }
+  await blocks.finish();
   const dimensions = m.dimensions.map((n) => Math.ceil(n / 2)) as Vec3;
   const preview = new Int16Array(dimensions[0] * dimensions[1] * dimensions[2]);
   for (let z = 0; z < dimensions[2]; z++)
@@ -120,7 +130,7 @@ export async function buildChunkedPackage(
       layout: 'x-fastest',
       blockSize: [64, 64, 64],
       codec: 'zstd',
-      filter: 'interp-2x',
+      filter: m.rounding ? 'interp-2x-rounded' : 'interp-2x',
       sha256: await sha256(voxels),
       chunks,
     },

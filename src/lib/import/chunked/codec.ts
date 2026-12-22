@@ -2,6 +2,7 @@ import Zstd from 'numcodecs/zstd';
 import type { Vec3 } from '../../../types';
 import type { NativeVoxelMetadata } from '../../volume/native';
 import { zstdContentSize } from './zstdFrame';
+import { codedMeta, toSteps } from './rounding';
 import { decodeInterp, encodeInterp, everySecond } from './interp';
 let codec: ReturnType<typeof Zstd.fromConfig> | undefined;
 function zstd() {
@@ -59,10 +60,12 @@ export async function decodeChunk(
  * preview file, `detail` the voxels in between.
  */
 export async function encodeScanBlock(
-  words: Int16Array | Uint16Array,
+  native: Int16Array | Uint16Array,
   shape: Vec3,
-  paddingValue: number | null,
+  v: Pick<NativeVoxelMetadata, 'dtype' | 'paddingValue' | 'rounding'>,
 ) {
+  const words = toSteps(native, v);
+  const { paddingValue } = codedMeta(v);
   const [detail, base] = await Promise.all([
     encodeInterp(words, { shape, levels: 1, known: true, paddingValue }),
     encodeInterp(everySecond(words, shape), {
@@ -76,10 +79,11 @@ export async function encodeScanBlock(
 }
 export const baseShape = (shape: Vec3) =>
   shape.map((n) => Math.ceil(n / 2)) as Vec3;
+/** Both decoders return step numbers for a rounded scan (`fromSteps`). */
 export const decodeBase = (
   frame: Uint8Array,
   shape: Vec3,
-  v: Pick<NativeVoxelMetadata, 'dtype' | 'paddingValue'>,
+  v: Pick<NativeVoxelMetadata, 'dtype' | 'paddingValue' | 'rounding'>,
 ) =>
   decodeInterp(
     frame,
@@ -87,7 +91,7 @@ export const decodeBase = (
       shape: baseShape(shape),
       levels: 2,
       known: false,
-      paddingValue: v.paddingValue,
+      paddingValue: codedMeta(v).paddingValue,
     },
     v.dtype,
   );
@@ -95,11 +99,11 @@ export const decodeDetail = (
   bytes: Uint8Array,
   base: Int16Array | Uint16Array,
   shape: Vec3,
-  v: Pick<NativeVoxelMetadata, 'dtype' | 'paddingValue'>,
+  v: Pick<NativeVoxelMetadata, 'dtype' | 'paddingValue' | 'rounding'>,
 ) =>
   decodeInterp(
     bytes,
-    { shape, levels: 1, known: true, paddingValue: v.paddingValue },
+    { shape, levels: 1, known: true, paddingValue: codedMeta(v).paddingValue },
     v.dtype,
     base,
   );

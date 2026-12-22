@@ -10,6 +10,8 @@ import {
   readCaseWorkspace,
 } from '../../src/lib/case/archive';
 import { sha256 } from '../../src/lib/import/chunked/codec';
+import { makeNativeVolume } from '../../src/lib/import/chunked/fixture';
+import { readScanSet } from '../../src/lib/import/scanSet';
 import { readFile } from 'node:fs/promises';
 import { buildProjectArchive, readProjectArchive } from '../../src/lib/project/exportProject';
 let root: string, fixturePath: string, modelPath: string, rawHash: string, predictionHash: string;
@@ -848,3 +850,55 @@ for (const mobile of [false, true]) {
     });
   });
 }
+
+test('two scans travel in one file, smaller if asked, and switch in place', async ({
+  page,
+  isMobile,
+}) => {
+  const second = join(root, 'second.cbct.zip');
+  const volume = makeNativeVolume([70, 40, 30]);
+  // Scanner-like noise, so that there is something to round away.
+  let seed = 7;
+  volume.native!.voxels.forEach((_, i, words) => {
+    seed = (seed * 48271) % 2147483647;
+    words[i] = 1000 + (seed % 200);
+  });
+  const packed = await buildChunkedPackage(volume, {
+    name: 'CT_20260101000000',
+    windowLevel: volume.meta.initialWindowLevel,
+  });
+  await writeFile(second, new Uint8Array(await packed.blob.arrayBuffer()));
+  await openCase(page);
+  if (isMobile)
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export scan and analysis' });
+  await dialog.getByLabel('Scan file to add').setInputFiles(second);
+  await expect(dialog.getByRole('checkbox', { name: 'second' })).toBeChecked();
+  await expect(dialog.getByLabel('Exact', { exact: true })).toBeChecked();
+  await dialog.getByLabel('Smaller', { exact: true }).check();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const path = join(root, 'both.cbct.zip');
+  await (await download).saveAs(path);
+  await expect(dialog.getByText(/^CT_20260101000000: values within/)).toBeVisible();
+  const scans = await readScanSet({
+    file: new File([await readFile(path)], 'both.cbct.zip'),
+  });
+  expect(scans).toHaveLength(2);
+  const first = await openChunkedReader({ blob: scans![0].file });
+  expect(
+    (await readCaseMetadata(first))?.state.toothInstances?.length,
+  ).toBeGreaterThan(0);
+
+  await page.goto('/');
+  await page.getByTestId('zip-input').setInputFiles(path);
+  await expect(page.getByTestId('progressive-viewer')).toBeVisible();
+  await openTeeth(page, isMobile);
+  const scan = page.getByLabel('Open another scan of this file');
+  await expect(scan).toHaveValue('0');
+  await scan.selectOption('1');
+  await expect(
+    page.getByTestId('progressive-viewer').getByText('CT_20260101000000').first(),
+  ).toBeVisible();
+});

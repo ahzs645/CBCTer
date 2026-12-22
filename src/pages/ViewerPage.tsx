@@ -83,14 +83,19 @@ import {
   type MobileSheet,
   type MobileView,
 } from '../components/dental/MobileChrome';
-import { ExportPackageDialog } from '../components/dental/ExportPackageDialog';
+import {
+  ExportPackageDialog,
+  type ScanExportOptions,
+} from '../components/dental/ExportPackageDialog';
 import { PackageLevelSwitch } from '../components/dental/PackageLevelSwitch';
 import { ShortcutsDialog } from '../components/dental/ShortcutsDialog';
 import {
-  type ScanPackageContents,
   scanPackageFileName,
 } from '../lib/import/scanPackage';
 import { packScanPackage } from '../lib/import/scanPackageZip';
+import { exportScans } from '../lib/import/exportScans';
+import { groupCandidates, libraryCandidates } from '../app/exportCandidates';
+import { RoundedNote, ScanSwitcher } from '../components/dental/ScanSwitcher';
 import {
   type Dentition,
   ToothChartPanel,
@@ -634,10 +639,10 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
   const [savedState, setSavedState] = useState<StudyState | null>(null);
   const [unsavedModel, setUnsavedModel] = useState(false);
   const [redoStack, setRedoStack] = useState<MaskSnapshot[]>([]);
-  useUnsavedWarning(
+  const unsaved =
     (unsavedModel || undoStack.length > 0 || redoStack.length > 0) &&
-      studyState !== savedState,
-  );
+    studyState !== savedState;
+  useUnsavedWarning(unsaved);
   // Dentist-facing viewer chrome.
   const [invertSlices, setInvertSlices] = useState(
     initialView?.invert ?? app.caseWorkspace?.state.caseView?.invert ?? false,
@@ -3566,7 +3571,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
         setUnsavedModel(false);
       setSavedState(saving);
       if (host?.canSave) {
-        await sendVersionToHost(result);
+        await sendVersionToHost(result, app.volume?.scanGroup);
         setCaseStatus(t('embed.saved', { host: host.name || t('embed.thisApp') }));
         return;
       }
@@ -4000,13 +4005,10 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
 
   // Slim scan package (.cbct.zip) ----------------------------------------
 
-  const exportScanPackage = async (options: {
-    name: string;
-    contents: ScanPackageContents;
-    storage: 'classic' | 'streamable';
-    caseContents?: 'scan' | 'case';
-    includePreview: boolean;
-  }) => {
+  const exportScanPackage = async (
+    options: ScanExportOptions,
+    onProgress: (done: number) => void,
+  ) => {
     const volume = app.volume;
     if (!volume) throw new Error('No scan is open.');
     let previewPng: Uint8Array | undefined;
@@ -4023,8 +4025,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       );
       if (blob) previewPng = new Uint8Array(await blob.arrayBuffer());
     }
-    const { blob } = await packScanPackage(volume, {
-      name: options.name,
+    const packageOptions = {
       windowLevel: app.windowLevel,
       contents: options.contents,
       storage: options.storage,
@@ -4057,9 +4058,29 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
               ),
             }
           : undefined,
-    });
+    };
+    const { blob, scans } =
+      options.storage === 'classic'
+        ? {
+            ...(await packScanPackage(volume, {
+              ...packageOptions,
+              name: options.name,
+            })),
+            scans: undefined,
+          }
+        : await exportScans({
+            round: options.round,
+            scans: [
+              { name: options.scanName, volume, options: packageOptions },
+              ...(await Promise.all(
+                options.others.map((scan) =>
+                  scan.load(options.caseContents === 'case'),
+                ),
+              )),
+            ],
+          }, onProgress);
     downloadBlob(blob, scanPackageFileName(options.name));
-    return { bytes: blob.size };
+    return { bytes: blob.size, scans };
   };
 
   const selectInstance = (id: string, move = true, additive = false) => {
@@ -5234,12 +5255,25 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
       onRunFaceSurface={runFaceSurface}
       faceRunning={faceRunning}
       faceProgress={faceProgress}
-      studyExtra={
-        <PackageLevelSwitch
-          meta={app.volume.meta}
+      top={
+        <ScanSwitcher
+          group={app.volume.scanGroup}
           busy={app.busy}
-          onChange={(level) => void app.openPackageLevel(level)}
+          onOpen={(index) => {
+            if (!unsaved || window.confirm(t('scanSet.unsaved')))
+              void app.openGroupScan(index);
+          }}
         />
+      }
+      studyExtra={
+        <>
+          <RoundedNote meta={app.volume.native?.metadata} />
+          <PackageLevelSwitch
+            meta={app.volume.meta}
+            busy={app.busy}
+            onChange={(level) => void app.openPackageLevel(level)}
+          />
+        </>
       }
       chartPanel={compactLayout ? undefined : renderChartPanel(false)}
       measuresPanel={compactLayout ? undefined : renderMeasuresPanel(false)}
@@ -5481,6 +5515,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             scanId={scanLabel}
             dimensions={app.volume.meta.dimensions}
             onExport={exportScanPackage}
+            others={groupCandidates(app.volume.scanGroup)}
+            loadMore={() => libraryCandidates(app.volume!)}
+            rounded={Boolean(app.volume.native?.metadata.rounding)}
             onClose={() => setPackageDialogOpen(false)}
           />
         ) : null}
@@ -5788,6 +5825,9 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
           scanId={scanLabel}
           dimensions={app.volume.meta.dimensions}
           onExport={exportScanPackage}
+          others={groupCandidates(app.volume.scanGroup)}
+          loadMore={() => libraryCandidates(app.volume!)}
+          rounded={Boolean(app.volume.native?.metadata.rounding)}
           onClose={() => setPackageDialogOpen(false)}
         />
       ) : null}

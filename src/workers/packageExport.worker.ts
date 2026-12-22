@@ -1,13 +1,6 @@
-import { buildChunkedPackage } from '../lib/import/chunked/package';
-import type { LoadedVolume } from '../types';
-import type { ScanPackageOptions } from '../lib/import/scanPackage';
-self.onmessage = (
-  event: MessageEvent<{
-    volume: Pick<LoadedVolume, 'voxels' | 'meta' | 'native'>;
-    options: ScanPackageOptions;
-  }>,
-) => {
-  void buildChunkedPackage(event.data.volume, event.data.options).then(
+import { packScans, type ExportScansRequest } from '../lib/import/exportScans';
+self.onmessage = ({ data }: MessageEvent<ExportScansRequest>) => {
+  void packScans(data, (progress) => postMessage({ progress })).then(
     (result) => postMessage(result),
     (error) =>
       postMessage({

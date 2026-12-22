@@ -654,7 +654,7 @@
     },
     "package": {
       "title": "Export the scan",
-      "name": "Package name",
+      "name": "File name",
       "nameHint": "Avoid patient names.",
       "full": "Full resolution only",
       "half": "Phone version only (half resolution)",
@@ -662,7 +662,7 @@
       "preview": "Include a small axial preview image",
       "excluded": "Left out: vendor viewers and installers, raw projection images, patient name/ID and original file headers. Measurements and the tooth chart are not included (use project export for those).",
       "export": "Export .cbct.zip",
-      "packing": "Packing…",
+      "packing": "Packing… {{percent}}%",
       "done": "Saved ({{size}}). Open it later with Open ZIP file on the import screen.",
       "both": "Full + phone version (recommended)",
       "bothDetail": "One package: desktops open full resolution ({{full}}), phones open the half-resolution level ({{half}}) and never load the full data. Sizes before compression.",
@@ -1211,9 +1211,7 @@
     "advancedHint": "Loads the whole scan and opens every tool: outlines, masks, surfaces, measurements",
     "exportFormat": "Package format",
     "classic": "Classic · for older CBCTer versions",
-    "streamable": "Compact · smallest, opens fast (recommended)",
-    "exportHint": "Shows a preview first and then loads only the parts you look at, on desktop and phone. Copies of CBCTer from before this format cannot open it; choose Classic for those. A scan opened from an older package keeps the values it was saved with.",
-    "exportSummary": "Every original value is kept, about a quarter smaller than Classic."
+    "streamable": "Compact · smallest, opens fast (recommended)"
   },
   "embed": {
     "waiting": "Waiting for the scan…",
@@ -1221,5 +1219,26 @@
     "save": "Save to {{host}}",
     "saveHint": "Keeps your tooth outlines, notes and corrections with the scan in {{host}}.",
     "saved": "Saved to {{host}}"
+  },
+  "scanSet": {
+    "scans": "Scans in this file",
+    "thisScan": "open now",
+    "add": "Add another scan…",
+    "fromFile": "Choose a file…",
+    "fileInput": "Scan file to add",
+    "values": "Size and values",
+    "exact": "Exact",
+    "smaller": "Smaller",
+    "exactHint": "Every original value. Best for your own records.",
+    "smallerHint": "About half the size, for sharing. Values are slightly rounded.",
+    "smallerMore": "The smaller copy rounds each value by less than the scanner's own noise, so it looks the same and measures almost the same. The original values cannot be recovered from it, so keep an exact copy too. Scans with very little noise stay exact.",
+    "alreadyRounded": "This scan is a smaller, rounded copy already.",
+    "roundedTo": "values within ±{{value}} of the original",
+    "keptExact": "kept exact, too little noise to round",
+    "roundedNote": "Smaller copy: values are within ±{{value}} of the original scan.",
+    "scanOf": "Scan {{n}} of {{total}}",
+    "open": "Open another scan of this file",
+    "compareWith": "Compare with {{name}}",
+    "unsaved": "Edits since the last save are lost when you open the other scan. Continue?"
   }
 }

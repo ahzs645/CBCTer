@@ -16,6 +16,8 @@ export interface NativeVoxelMetadata {
   representation: 'native' | 'processed';
   /** Preserve the original evaluation order: (raw / divisor) * slope + intercept. */
   calibration: { divisor: number; slope: number; intercept: number };
+  /** Set on smaller copies whose values were rounded; exact when missing. */
+  rounding?: { step: number };
 }
 export interface NativeVoxelVolume {
   voxels: Int16Array | Uint16Array;

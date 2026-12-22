@@ -1,12 +1,29 @@
 import { useEmbeddedHost } from '../app/sources/embeddedHost';
 import { sendVersionToHost } from '../app/sources/hostSave';
-import { initialStreamState, saveStreamVersion } from '../lib/project/scanLibrary';
+import {
+  initialStreamState,
+  saveStreamVersion,
+} from '../lib/project/scanLibrary';
+import {
+  entryCandidate,
+  groupCandidates,
+  libraryCandidates,
+} from '../app/exportCandidates';
+import type { StudyState } from '../domain/types';
+import { exportScans } from '../lib/import/exportScans';
+import { scanPackageFileName } from '../lib/import/scanPackage';
+import {
+  ExportPackageDialog,
+  type ScanExportOptions,
+} from '../components/dental/ExportPackageDialog';
+import { RoundedNote, ScanSwitcher } from '../components/dental/ScanSwitcher';
 import {
   Box,
   ChevronLeft,
   ChevronRight,
   Copy,
   Expand,
+  FileArchive,
   FileText,
   Focus,
   LogOut,
@@ -157,6 +174,7 @@ import { looksCalibrated, scanStats } from '../lib/segmentation/scanWindow';
 import { displaySample, displayVoxels } from '../lib/volume/native';
 import {
   ScanFolderSourceKind,
+  type ScanFolderEntry,
   VolumeAxis,
   type LoadedVolume,
   type PreparedVolumeFor3D,
@@ -1037,12 +1055,8 @@ export default function ProgressiveViewerPage({
   const hostName = host?.name || t('embed.thisApp');
   const [savingVersion, setSavingVersion] = useState(false);
   const [versionMessage, setVersionMessage] = useState('');
-  const saveVersion = async () => {
-    if (!editsReady || savingVersion) return;
-    setSavingVersion(true);
-    setVersionMessage('');
-    try {
-      const result = await saveStreamVersion(session, {
+  /** Outlines, notes and corrections as they are now. */
+  const currentCase = (): [StudyState, CaseEdits] => [{
         ...caseState,
         selectedInstanceId: focusId ?? undefined,
         toothSelection: selectedIds,
@@ -1050,9 +1064,15 @@ export default function ProgressiveViewerPage({
         showSurroundingBone: bone,
         caseView: { cursor: [cursor.x, cursor.y, cursor.z], axis, windowLevel: wl, zoom, invert },
         measurements: [...caseState.measurements, ...measurements.map(m => m.record)],
-      }, { swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity });
+      }, { swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity }];
+  const saveVersion = async () => {
+    if (!editsReady || savingVersion) return;
+    setSavingVersion(true);
+    setVersionMessage('');
+    try {
+      const result = await saveStreamVersion(session, ...currentCase());
       if (host?.canSave) {
-        await sendVersionToHost(result);
+        await sendVersionToHost(result, app.volume?.scanGroup);
         setVersionMessage(t('embed.saved', { host: hostName }));
         return;
       }
@@ -1067,6 +1087,64 @@ export default function ProgressiveViewerPage({
       setSavingVersion(false);
     }
   };
+  // One file with this scan, any others the person ticks, exact or rounded.
+  const [exportOpen, setExportOpen] = useState(false);
+  const [compareEntry, setCompareEntry] = useState<ScanFolderEntry | null>(
+    null,
+  );
+  const exportFile = async (
+    options: ScanExportOptions,
+    onProgress: (done: number) => void,
+  ) => {
+    const analysis = options.caseContents === 'case';
+    const others = await Promise.all(
+      options.others.map((scan) => scan.load(analysis)),
+    );
+    const [state, edits] = currentCase();
+    const { blob, scans } = await exportScans(
+      {
+        round: options.round,
+        scans: [
+          {
+            name: options.scanName,
+            source: session.source,
+            analysis: analysis && {
+              study: new TextEncoder().encode(JSON.stringify(state)),
+              edits,
+            },
+          },
+          ...others,
+        ],
+      },
+      onProgress,
+    );
+    downloadBlob(blob, scanPackageFileName(options.name));
+    return { bytes: blob.size, scans };
+  };
+  const exportDialog = exportOpen ? (
+    <ExportPackageDialog
+      touch={compact}
+      scanId={m.name}
+      dimensions={dimensions}
+      classic={false}
+      hasAnalysis={editsReady && teeth.length > 0}
+      rounded={Boolean(m.volume.rounding)}
+      others={groupCandidates(app.volume?.scanGroup)}
+      loadMore={async () => [
+        ...(compareEntry ? [entryCandidate(compareEntry)] : []),
+        ...(await libraryCandidates(app.volume!)),
+      ]}
+      onExport={exportFile}
+      onClose={() => setExportOpen(false)}
+    />
+  ) : null;
+  const scanSwitcher = (
+    <ScanSwitcher
+      group={app.volume?.scanGroup}
+      busy={app.busy || fullLoading}
+      onOpen={(index) => void app.openGroupScan(index)}
+    />
+  );
   const updateIndex = (a: VolumeAxis, index: number) =>
     setCursor((c) => {
       const limit =
@@ -1769,17 +1847,33 @@ export default function ProgressiveViewerPage({
     setOffer(null);
     setCompareStatus('');
   };
-  const compareWith = async (file: File) => {
+  const compareWith = async (chosen: ScanFolderEntry) => {
     setCompareBusy(true);
     closeComparison();
     setCompareStatus(t('dental.teethPanel.compareOpening'));
     let other: LoadedVolume | null = null;
     try {
-      const loaded = await loadVolumeFromFolder({
+      const open = (entry: ScanFolderEntry) =>
+        loadVolumeFromFolder({
           kind: ScanFolderSourceKind.FileList,
-          label: file.name,
-          entries: [{ name: file.name, relativePath: file.name, file }],
-      });
+          label: entry.name,
+          entries: [entry],
+        });
+      let entry = chosen;
+      let loaded = await open(entry);
+      // A file with several scans, this one first: take the next.
+      const scans = loaded.volume.scanGroup?.scans;
+      if (
+        !chosen.group &&
+        scans &&
+        scans.length > 1 &&
+        loaded.volume.chunked?.manifest.volume.sha256 === m.volume.sha256
+      ) {
+        loaded.volume.chunked.dispose();
+        entry = scans[1];
+        loaded = await open(entry);
+      }
+      setCompareEntry(loaded.volume.scanGroup ? null : entry);
       other = loaded.volume;
       const own = app.volume!;
       const fixed: ScanGrid = {
@@ -1811,7 +1905,7 @@ export default function ProgressiveViewerPage({
       );
       if (alignment.quality === 'failed')
         throw new Error(t('dental.linked.failed'));
-      setLinked({ fixed, moving, alignment, name: file.name });
+      setLinked({ fixed, moving, alignment, name: entry.name.replace(/\.cbct\.zip$/i, '') });
       const knows = Boolean(m.orientation.patientAxes);
       const otherAxes = other.meta.patientAxes;
       const flipped = !alignment.mirrored
@@ -2058,7 +2152,8 @@ export default function ProgressiveViewerPage({
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = '';
-            if (file) void compareWith(file);
+            if (file)
+              void compareWith({ name: file.name, relativePath: file.name, file });
           }}
         />
         <ScanComparePanel
@@ -2084,6 +2179,13 @@ export default function ProgressiveViewerPage({
           numbers={Object.keys(offer?.numbers ?? {}).length}
           onFix={takeNumbers}
           onOpen={() => compareInput.current?.click()}
+          others={(app.volume?.scanGroup?.scans ?? [])
+            .filter((_, index) => index !== app.volume!.scanGroup!.index)
+            .map((scan) => ({
+              id: scan.relativePath,
+              name: scan.name.replace(/\.cbct\.zip$/i, ''),
+              onCompare: () => void compareWith(scan),
+            }))}
           onClose={closeComparison}
           onShowBoth={() => setLinkedOpen(true)}
           onGoToTooth={(id) => selectTooth(id, false)}
@@ -3055,6 +3157,7 @@ export default function ProgressiveViewerPage({
           spacing: formatSpacing(spacing),
         })}
       </p>
+      <RoundedNote meta={m.volume} />
       {share}
     </>,
     { id: 'scan' },
@@ -3204,6 +3307,7 @@ export default function ProgressiveViewerPage({
             setLayout(next);
           }}
           onReport={openReport}
+          onExportPackage={() => setExportOpen(true)}
           onClose={fullLoading ? undefined : app.resetViewer}
           onSidebarVisibleChange={setSidebar}
         />
@@ -3217,6 +3321,7 @@ export default function ProgressiveViewerPage({
             >
               <ErrorBoundary area="side panel" inline>
                 <div className="min-h-0 flex-1 overflow-y-auto">
+                  {scanSwitcher}
                   {wideButtons}
                   {teethPanel}
                   {contrastPanel}
@@ -3239,6 +3344,7 @@ export default function ProgressiveViewerPage({
         {focusModal}
         {wideModal}
         {linkedModal}
+        {exportDialog}
       </main>
     );
 
@@ -3407,6 +3513,7 @@ export default function ProgressiveViewerPage({
           onClose={() => setSheet(null)} tall>
           <ErrorBoundary area="teeth panel" inline>
             <div className="-mx-3">
+              {scanSwitcher}
               {caseActions}
               {teethPanel}
             </div>
@@ -3438,6 +3545,14 @@ export default function ProgressiveViewerPage({
               onClick={openReport}
             />
             <MobileActionButton
+              icon={<FileArchive className="h-5 w-5" aria-hidden="true" />}
+              label={t('dental.toolbar.exportPackage')}
+              onClick={() => {
+                setSheet(null);
+                setExportOpen(true);
+              }}
+            />
+            <MobileActionButton
               icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
               label={t('dental.overview.tilt')}
               active={tilt.state === 'on'}
@@ -3466,12 +3581,16 @@ export default function ProgressiveViewerPage({
               {t(`dental.overview.tiltState.${tilt.state}`)}
             </p>
           )}
-          <div className="-mx-3 mt-2">{scanPanel}</div>
+          <div className="-mx-3 mt-2">
+            {scanSwitcher}
+            {scanPanel}
+          </div>
         </BottomSheet>
       ) : null}
       {focusModal}
       {wideModal}
-        {linkedModal}
+      {linkedModal}
+      {exportDialog}
     </main>
   );
 }
