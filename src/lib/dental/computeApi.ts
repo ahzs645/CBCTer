@@ -1,4 +1,5 @@
 import type { Vec3 } from '../../types';
+import { densityChange } from './densityChange';
 import { growToothFromClick } from './growTooth';
 import { toothSurfacePoints } from './compareScans';
 import { sharedSurfaceMm2 } from '../case/toothSelection';
@@ -34,6 +35,7 @@ export const computeApi = {
     spacing: Vec3;
     values: number[];
     crownDirection: 1 | -1;
+    flesh?: number;
   }): { axes: ToothAxes | null; areas: DarkArea[] } {
     const axes = toothAxes(
       input.labels,
@@ -46,6 +48,10 @@ export const computeApi = {
       axes,
       areas: axes ? findDarkAreas({ ...input, axes }) : [],
     };
+  },
+  /** One tooth's density against a lined-up scan of the same mouth. */
+  densityChange(input: Parameters<typeof densityChange>[0]) {
+    return densityChange(input);
   },
   snapCanal(input: {
     read: CanalVolumeRead;

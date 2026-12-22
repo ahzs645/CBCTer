@@ -126,12 +126,17 @@ import { PanoramaView } from '../components/dental/PanoramaView';
 import { loadVolumeFromFolder } from '../lib/import/load-volume';
 import { downsampleVolumeHalf } from '../lib/import/scanPackage';
 import { alignScansInWorker } from '../lib/registration/alignClient';
-import { invertPose, type ScanGrid } from '../lib/registration/alignScans';
+import {
+  invertPose,
+  movePoint,
+  type ScanGrid,
+} from '../lib/registration/alignScans';
 import {
   linkedScan,
   placePoints,
   sharedPoints,
 } from '../lib/registration/linkedSlice';
+import type { DensityChange } from '../lib/dental/densityChange';
 import { ToothFocusView } from '../components/dental/ToothFocusView';
 import {
   alignInWorker,
@@ -240,6 +245,22 @@ function openingTooth(teeth: ToothInstance[]): ToothInstance | undefined {
       .find(Boolean) ??
     [...shown].sort((a, b) => a.centroid[0] - b.centroid[0])[shown.length >> 1]
   );
+}
+
+/** How a tooth's density differs from the lined-up scan (see compareWith). */
+type ToothDensity = Pick<DensityChange, 'compared' | 'less' | 'more'> & {
+  id: string;
+};
+
+function cropVoxels(voxels: Int16Array, dims: Vec3, start: Vec3, shape: Vec3) {
+  const out = new Int16Array(shape[0] * shape[1] * shape[2]);
+  for (let z = 0, to = 0; z < shape[2]; z += 1)
+    for (let y = 0; y < shape[1]; y += 1, to += shape[0]) {
+      const from =
+        ((start[2] + z) * dims[1] + start[1] + y) * dims[0] + start[0];
+      out.set(voxels.subarray(from, from + shape[0]), to);
+    }
+  return out;
 }
 
 /** For teeth whose layer has no colour of its own. */
@@ -1408,6 +1429,7 @@ export default function ProgressiveViewerPage({
           shape: box.shape,
           spacing,
           values: toothValues(tooth),
+          flesh: app.prepared3D?.tissue?.flesh,
           crownDirection: crownDirectionFor(tooth, teeth, superiorSign),
         });
         if (axes) {
@@ -1727,8 +1749,10 @@ export default function ProgressiveViewerPage({
     mirrored: 'this' | 'other' | 'unknown' | null;
     numbers: Record<string, number>;
   } | null>(null);
+  const [densities, setDensities] = useState<ToothDensity[] | null>(null);
   const closeComparison = () => {
     setComparison(null);
+    setDensities(null);
     setLinked(null);
     setOffer(null);
     setCompareStatus('');
@@ -1739,13 +1763,12 @@ export default function ProgressiveViewerPage({
     setCompareStatus(t('dental.teethPanel.compareOpening'));
     let other: LoadedVolume | null = null;
     try {
-      other = (
-        await loadVolumeFromFolder({
+      const loaded = await loadVolumeFromFolder({
           kind: ScanFolderSourceKind.FileList,
           label: file.name,
           entries: [{ name: file.name, relativePath: file.name, file }],
-        })
-      ).volume;
+      });
+      other = loaded.volume;
       const own = app.volume!;
       const fixed: ScanGrid = {
         voxels: own.voxels,
@@ -1788,6 +1811,94 @@ export default function ProgressiveViewerPage({
             : ('unknown' as const);
       setOffer({ mirrored: flipped, numbers: {} });
 
+      const here = linkedScan(fixed);
+      const there = linkedScan(moving);
+      const back = invertPose(alignment.matrix);
+      const ownFlesh = app.prepared3D?.tissue?.flesh;
+      const otherFlesh = loaded.prepared3D?.tissue?.flesh;
+      if (
+        alignment.quality === 'good' &&
+        ownFlesh !== undefined &&
+        otherFlesh !== undefined
+      ) {
+        const source = other;
+        const otherDims =
+          otherSession?.manifest.volume.dimensions ?? source.meta.dimensions;
+        const found: ToothDensity[] = [];
+        const list = archOrder(
+          teeth.filter((tooth) => tooth.review !== 'rejected'),
+        );
+        for (const [index, tooth] of list.entries()) {
+          setCompareStatus(
+            t('dental.density.checking', { n: index + 1, total: list.length }),
+          );
+          const box = selectionBounds(
+            [tooth],
+            dimensions,
+            Math.ceil(3 / Math.min(...spacing)),
+          )!;
+          // The same place in the other scan, with room for a tooth that moved.
+          const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((bits) =>
+            movePoint(
+              back,
+              box.start.map(
+                (v, a) => (v + ((bits >> a) & 1) * box.shape[a]) * spacing[a],
+              ) as Vec3,
+            ),
+          );
+          const start = [0, 1, 2].map((a) =>
+            Math.max(
+              0,
+              Math.floor(
+                (Math.min(...corners.map((p) => p[a])) - 3) / fullSpacing[a],
+              ),
+            ),
+          ) as Vec3;
+          const shape = [0, 1, 2].map(
+            (a) =>
+              Math.min(
+                otherDims[a],
+                Math.ceil(
+                  (Math.max(...corners.map((p) => p[a])) + 3) / fullSpacing[a],
+                ),
+              ) - start[a],
+          ) as Vec3;
+          if (shape.some((n) => n < 8)) {
+            found.push({ id: tooth.id, compared: false, less: null, more: null });
+            continue;
+          }
+          const crop = await readCrop(tooth.groupId, box.start, box.shape);
+          const change = await compute('densityChange', {
+            own: {
+              scan: crop.scan,
+              shape: box.shape,
+              start: box.start,
+              spacing,
+              flesh: ownFlesh,
+              empty: here.empty,
+            },
+            other: {
+              scan: otherSession
+                ? displayVoxels(
+                    await otherSession.region(start, shape),
+                    otherSession.manifest.volume,
+                  )
+                : cropVoxels(source.voxels, otherDims, start, shape),
+              shape,
+              start,
+              spacing: fullSpacing,
+              flesh: otherFlesh,
+              empty: there.empty,
+            },
+            labels: crop.labels,
+            values: toothValues(tooth),
+            matrix: back,
+          });
+          found.push({ id: tooth.id, ...change });
+        }
+        if (list.length) setDensities(found);
+      }
+
       const edits = otherSession?.caseMetadata?.edits;
       const otherTeeth = (
         otherSession?.caseMetadata?.state.toothInstances ?? []
@@ -1807,9 +1918,6 @@ export default function ProgressiveViewerPage({
         const fdi = edits?.toothNumbers?.[tooth.id] ?? tooth.fdi;
         return swapped ? mirrorFdi(fdi) : fdi;
       };
-      const here = linkedScan(fixed);
-      const there = linkedScan(moving);
-      const back = invertPose(alignment.matrix);
       const clouds = async (
         list: ToothInstance[],
         dims: Vec3,
@@ -1938,6 +2046,20 @@ export default function ProgressiveViewerPage({
           onFixSides={() => setMirroredScan(true)}
           numbers={Object.keys(offer?.numbers ?? {}).length}
           onTakeNumbers={takeNumbers}
+          densities={densities?.flatMap((change) => {
+            const tooth = teeth.find((item) => item.id === change.id);
+            return tooth ? [
+                  {
+                    ...change,
+                    name: String(shownFdi(tooth) ?? nameOf(tooth)),
+                  },
+                ] : [];
+          })}
+          onShowPlace={(id, voxel) => {
+            selectTooth(id, false);
+            setCursor({ x: voxel[0], y: voxel[1], z: voxel[2] });
+            setLinkedOpen(true);
+          }}
         />
       </>,
       {
@@ -2951,6 +3073,7 @@ export default function ProgressiveViewerPage({
         dims={dimensions}
         spacing={spacing}
         superiorSign={superiorSign}
+        flesh={app.prepared3D?.tissue?.flesh}
         read={readCrop}
         windowLevel={wl}
         onClose={() => setFocusTooth(null)}

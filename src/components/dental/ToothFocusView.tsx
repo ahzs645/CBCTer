@@ -84,6 +84,8 @@ export interface ToothFocusProps {
   dims: Vec3;
   spacing: Vec3;
   superiorSign?: 1 | -1;
+  /** The scan's soft-tissue grey; density is measured from it. */
+  flesh?: number;
   read: ToothCropReader;
   windowLevel: SliceWindowLevel;
   onClose: () => void;
@@ -156,6 +158,7 @@ export function ToothFocusView(props: ToothFocusProps) {
       shape: crop.shape,
       spacing,
       values,
+      flesh: props.flesh,
       crownDirection: crownDirectionFor(
         tooth,
         props.allTeeth,
@@ -172,7 +175,16 @@ export function ToothFocusView(props: ToothFocusProps) {
     return () => {
       cancelled = true;
     };
-  }, [crop, axes, spacing, values, tooth, props.allTeeth, props.superiorSign]);
+  }, [
+    crop,
+    axes,
+    spacing,
+    values,
+    tooth,
+    props.allTeeth,
+    props.superiorSign,
+    props.flesh,
+  ]);
 
   const views = useMemo(() => {
     if (!crop || !axes) return null;

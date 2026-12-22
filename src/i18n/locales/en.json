@@ -1191,6 +1191,20 @@
       "numbersFound_one": "The other scan has a number for {{count}} tooth without one here.",
       "numbersFound_other": "The other scan has numbers for {{count}} teeth without one here.",
       "takeNumbers": "Use its numbers"
+    },
+    "density": {
+      "title": "Density of every tooth, this scan against the other",
+      "checking": "Comparing the density of tooth {{n}} of {{total}}…",
+      "less": "{{volume}} mm³ much less dense here than in the other scan.",
+      "more": "{{volume}} mm³ much denser here than in the other scan.",
+      "show": "Show",
+      "showLabel": "Show the change in {{name}}",
+      "same": "No large change: {{names}}.",
+      "unknown": "Could not be compared (cut off or outside the other scan): {{names}}.",
+      "aboutShort": "Finds changes of 8 mm³ and more. Not a diagnosis.",
+      "about": "Both scans are put on one scale: soft tissue is 0 and the tooth’s own dentine is 1. Less dense can mean decay, resorption, or drilling and a removed filling; denser can mean a filling or root canal treatment. Changes smaller than about 8 mm³ (a 2 mm cube), the outer half millimetre of the tooth and the edge of the scan are not judged, so “no large change” does not rule out decay. Automatic and unvalidated; ask your dentist.",
+      "unknownMany_other": "{{count}} more teeth are cut off or outside the other scan.",
+      "unknownMany_one": "{{count}} more tooth is cut off or outside the other scan."
     }
   },
   "streaming": {

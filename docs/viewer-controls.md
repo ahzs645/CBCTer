@@ -58,6 +58,12 @@ fields of view, and need no outlines or tooth numbers. *See both scans together*
 then fades between them, alternates squares, or colours the differences.
 
 - Teeth outlined in both are paired by place and their movement is listed.
+- Every tooth outlined in this scan is checked for density changes against the
+  other, on one scale (soft tissue 0, the tooth's own dentine 1). Each tooth is
+  listed: changed, no large change, or not comparable because it is cut off.
+  *Show* opens both scans at the spot. Only changes of 8 mm³ and more count, the
+  outer half millimetre is not judged, and the limits were set on one pair of
+  scans, so a clear result does not rule out decay.
 - Teeth without a number can take the other scan's.
 - If one scan is stored as a mirror image the panel says so, and which one when
   only the other records its orientation. *Correct left and right* changes the

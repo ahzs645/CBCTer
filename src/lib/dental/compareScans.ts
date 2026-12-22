@@ -730,7 +730,7 @@ function summarize(
   const out: string[] = [];
   if (c.mirrored)
     out.push(
-      'The tooth numbers in the later scan are swapped left to right; teeth were matched by position and are named as in the earlier scan.',
+      'The tooth numbers in the other scan are swapped left to right; teeth were matched by position and are named as in this scan.',
     );
   out.push(
     `The scans were lined up on ${references.length === 1 ? 'tooth' : 'teeth'} ${listFdi(sorted(references))}${fixedList ? ' (as chosen)' : ''}.`,
@@ -770,11 +770,11 @@ function summarize(
     onlyAfter = named(c.onlyAfter);
   if (onlyBefore.length)
     out.push(
-      `Only in the earlier scan: ${onlyBefore.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyBefore)}.`,
+      `Only in this scan: ${onlyBefore.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyBefore)}.`,
     );
   if (onlyAfter.length)
     out.push(
-      `Only in the later scan: ${onlyAfter.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyAfter)}.`,
+      `Only in the other scan: ${onlyAfter.length === 1 ? 'tooth' : 'teeth'} ${listFdi(onlyAfter)}.`,
     );
   return out;
 }

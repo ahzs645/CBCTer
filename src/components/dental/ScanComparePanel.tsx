@@ -1,6 +1,8 @@
 import { Layers, X } from 'lucide-react';
 import { Hint } from './PanelSection';
 import { useTranslation } from '../../i18n';
+import type { DensityChange } from '../../lib/dental/densityChange';
+import type { Vec3 } from '../../types';
 import type { ScanComparison } from '../../lib/dental/compareScans';
 import { cn } from '../../utils/cn';
 import { Button } from '../Button';
@@ -23,6 +25,8 @@ export function ScanComparePanel({
   onFixSides,
   numbers = 0,
   onTakeNumbers,
+  densities,
+  onShowPlace,
 }: {
   comparison: ScanComparison | null;
   busy: boolean;
@@ -38,6 +42,9 @@ export function ScanComparePanel({
   /** Teeth here without a number that have one in the other scan. */
   numbers?: number;
   onTakeNumbers?: () => void;
+  /** Every tooth's density against the other scan. */
+  densities?: NamedDensity[];
+  onShowPlace?: (id: string, voxel: Vec3) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -98,6 +105,9 @@ export function ScanComparePanel({
           </Button>
         </div>
       ) : null}
+      {densities ? (
+        <Densities densities={densities} onShowPlace={onShowPlace} />
+      ) : null}
       {comparison ? (
         <Results comparison={comparison} onGoToTooth={onGoToTooth} />
       ) : null}
@@ -105,6 +115,86 @@ export function ScanComparePanel({
         {t('dental.compare.disclaimerShort')}
       </Hint>
     </div>
+  );
+}
+
+export interface NamedDensity extends Pick<
+  DensityChange,
+  'compared' | 'less' | 'more'
+> {
+  id: string;
+  name: string;
+}
+
+/** One line per tooth that changed; the rest are named so none is missed. */
+function Densities({
+  densities,
+  onShowPlace,
+}: {
+  densities: NamedDensity[];
+  onShowPlace?: (id: string, voxel: Vec3) => void;
+}) {
+  const { t } = useTranslation();
+  const changed = densities.filter((d) => d.less || d.more);
+  const same = densities.filter((d) => d.compared && !d.less && !d.more);
+  const unknown = densities.filter((d) => !d.compared && !d.less && !d.more);
+  return (
+    <section
+      className="space-y-1.5"
+      aria-label={t('dental.density.title')}
+      data-testid="density-changes"
+    >
+      <h3 className="text-[11px] text-slate-400">{t('dental.density.title')}</h3>
+      {changed.map((d) => (
+        <div
+          key={d.id}
+          className="space-y-1 rounded border border-amber-400/40 bg-amber-950/30 p-1.5 text-amber-100"
+        >
+          <strong>{d.name}</strong>
+          {(['less', 'more'] as const).map((side) => {
+            const area = d[side];
+            return area ? (
+              <div key={side} className="flex items-center gap-2">
+                <span className="flex-1">
+                  {t(`dental.density.${side}`, {
+                    volume: Math.round(area.volumeMm3),
+                  })}
+                </span>
+                {onShowPlace ? (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    aria-label={t('dental.density.showLabel', { name: d.name })}
+                    onClick={() => onShowPlace(d.id, area.voxel)}
+                  >
+                    {t('dental.density.show')}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null;
+          })}
+        </div>
+      ))}
+      {same.length ? (
+        <p>
+          {t('dental.density.same', {
+            names: same.map((d) => d.name).join(', '),
+          })}
+        </p>
+      ) : null}
+      {unknown.length ? (
+        <p className="text-slate-400">
+          {unknown.length > 8
+            ? t('dental.density.unknownMany', { count: unknown.length })
+            : t('dental.density.unknown', {
+                names: unknown.map((d) => d.name).join(', '),
+              })}
+        </p>
+      ) : null}
+      <Hint more={t('dental.density.about')}>
+        {t('dental.density.aboutShort')}
+      </Hint>
+    </section>
   );
 }
 

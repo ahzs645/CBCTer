@@ -7,6 +7,8 @@ export interface TissueLevels {
   soft: number;
   hard: number;
   enamel: number;
+  /** The usual grey of soft tissue itself. */
+  flesh?: number;
 }
 
 /** `histogram` covers `range` evenly; its first bin is unscanned space. */
@@ -59,6 +61,7 @@ export function tissueLevels(
     ].map(Math.round);
   }
   const total = weight[bins] - weight[cuts[1]];
+  const flesh = means[means.length - 2] ?? cuts[0];
   let top = bins - 1;
   while (top > cuts[1] + 1 && weight[bins] - weight[top] < 0.01 * total)
     top -= 1;
@@ -68,5 +71,6 @@ export function tissueLevels(
     soft: at(cuts[0]),
     hard: at(cuts[1]),
     enamel: at(cuts[1] + (top - cuts[1]) * 0.62),
+    flesh: at(flesh),
   };
 }

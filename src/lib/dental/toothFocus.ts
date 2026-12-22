@@ -419,6 +419,11 @@ export function findDarkAreas(options: {
   spacing: Vec3;
   values: number[];
   axes: ToothAxes;
+  /**
+   * The scan's soft-tissue grey. Uncalibrated scans have no meaningful zero,
+   * so density is measured from here instead.
+   */
+  flesh?: number;
   /** Fraction of the dentine median below which a voxel counts as dark. */
   darkFraction?: number;
   minVolumeMm3?: number;
@@ -440,6 +445,12 @@ export function findDarkAreas(options: {
   if (dentine.length < 10) return [];
   dentine.sort((a, b) => a - b);
   const median = dentine[dentine.length >> 1];
+  // The fractions here suit calibrated scans, where soft tissue sits at a fifth
+  // of dentine; place zero so that this scan's soft tissue does too.
+  const { flesh } = options;
+  const zero =
+    flesh !== undefined && flesh < median ? flesh - (median - flesh) / 4 : 0;
+  const span = median - zero;
   // Envelope: the outline closed and with holes filled, so dark areas the
   // model left out of the tooth still count as inside it.
   // About 1.5 mm of closing bridges cavities that open onto the surface.
@@ -479,7 +490,7 @@ export function findDarkAreas(options: {
             }
         smooth[i] = s / c;
       }
-  const threshold = (options.darkFraction ?? 0.6) * median;
+  const threshold = zero + (options.darkFraction ?? 0.6) * span;
   const dark = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (core[i] && smooth[i] < threshold) dark[i] = 1;
   // Distance (in voxels, 6-connected BFS) from the outside of the envelope.
@@ -577,7 +588,7 @@ export function findDarkAreas(options: {
       sy / members.length,
       sz / members.length,
     ];
-    const relativeDensity = sum / members.length / median;
+    const relativeDensity = Math.max(0, (sum / members.length - zero) / span);
     const alongTooth = positionAlongTooth(axes, centre, spacing);
     // Small dark specks in the biting fifth of the tooth are fissures or the
     // gap to the opposing tooth in a closed-bite scan.
