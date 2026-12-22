@@ -22,7 +22,7 @@ import {
   tellHost,
 } from './sources/embeddedHost';
 import {
-  isHandoffRequested,
+  isEmbedded,
   listenForHandoff,
 } from './sources/embeddedHandoff';
 import { ImportStage, ScanFolderSourceKind } from '../types';
@@ -242,9 +242,7 @@ export function useViewerApp({
     loadSourceRef.current = loadSource;
   }, [loadSource]);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (!isHandoffRequested(window.location.search, window.parent !== window))
-      return;
+    if (!isEmbedded()) return;
     return listenForHandoff((source) => {
       void loadSourceRef.current(source);
     });

@@ -39,10 +39,17 @@ export function isHandoffRequested(search: string, isFramed: boolean): boolean {
   );
 }
 
-/** Whether this page is embedded and waiting for a scan from its parent. */
-export const isEmbedded = () =>
-  typeof window !== 'undefined' &&
-  isHandoffRequested(window.location.search, window.parent !== window);
+let embedded = false;
+/**
+ * Whether this page is embedded and takes its scan from its parent. Opening a
+ * scan changes the address, so an earlier yes is remembered.
+ */
+export function isEmbedded(): boolean {
+  embedded ||=
+    typeof window !== 'undefined' &&
+    isHandoffRequested(window.location.search, window.parent !== window);
+  return embedded;
+}
 
 export function parseAllowedOrigins(value: string | undefined): string[] {
   return (value || '')
