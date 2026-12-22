@@ -60,8 +60,8 @@ ZIP that stores ordinary packages:
 CBCT_scans_20261222.cbct.zip
 ├── cbct-scans.json
 └── scans/
-    ├── 1-CT_20250826132733.cbct.zip
-    └── 2-CT_20260414110156.cbct.zip
+    ├── 1-CT_20250101120000.cbct.zip
+    └── 2-CT_20260101120000.cbct.zip
 ```
 
 `cbct-scans.json` has `format: "cbcter-scan-set"`, `version: 1` and `scans`,
