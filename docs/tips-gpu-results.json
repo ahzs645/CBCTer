@@ -1,0 +1,135 @@
+{
+  "date": "2026-10-13",
+  "gpu": "Tesla T4",
+  "sourceCommit": "e563c7f3477d47cba9486f5b3a47fad100c48b68",
+  "checkpoints": [
+    {
+      "dataset": "Dataset803_teeth_binary",
+      "sha256": "f9990f4cfd3ea95b5f0bc105e60d01a883e5048409d132d3338c29001799bb51",
+      "bytes": 337235449
+    },
+    {
+      "dataset": "Dataset810_root_binarySDM",
+      "sha256": "2b455614b86a5687d40648ef469b4299ef4ac094c0c3fbcea95b0c8b04fa6bbe",
+      "bytes": 337672633
+    },
+    {
+      "dataset": "Dataset812_teeth_offset",
+      "sha256": "a320e3128dc1480ed939723ac495ee36b4952bc3edfed6e6180bf137368bad8c",
+      "bytes": 340640889
+    }
+  ],
+  "exportAdapterSha256": "f3123df8a5dab1f8bf3574dfe8020ebb7011722a38dec2aa1174e79460daee7b",
+  "results": [
+    {
+      "scan": "full",
+      "model": "TIPs",
+      "status": "completed",
+      "toothProposals": 29,
+      "suggestedFdiClasses": 28,
+      "duplicateFdiComponents": {
+        "41": 2
+      },
+      "pulpVoxels": 118813,
+      "pulpBinaryVoxels": 120968,
+      "seconds": 360.3167088129999,
+      "runtime": {
+        "torch": "2.2.0+cu121",
+        "numpy": "1.26.4",
+        "nnunetv2": "2.1.1",
+        "monai": "1.3.0",
+        "mamba-ssm": "2.2.0"
+      },
+      "stages": [
+        {
+          "dataset": "803",
+          "seconds": 9.292305535000196,
+          "reused": true
+        },
+        {
+          "dataset": "812",
+          "seconds": 167.9495994060003,
+          "reused": false
+        },
+        {
+          "dataset": "810",
+          "seconds": 96.20003032100021,
+          "reused": false
+        }
+      ],
+      "reusedPriorMaps": true,
+      "clinicalAccuracy": null,
+      "review": "unreviewed",
+      "resorptionOutput": false
+    },
+    {
+      "scan": "partial",
+      "model": "TIPs",
+      "status": "completed",
+      "toothProposals": 12,
+      "suggestedFdiClasses": 7,
+      "duplicateFdiComponents": {
+        "11": 2,
+        "12": 2,
+        "21": 2,
+        "22": 2,
+        "24": 2
+      },
+      "pulpVoxels": 36602,
+      "pulpBinaryVoxels": 51766,
+      "seconds": 114.62713721699993,
+      "runtime": {
+        "torch": "2.2.0+cu121",
+        "numpy": "1.26.4",
+        "nnunetv2": "2.1.1",
+        "monai": "1.3.0",
+        "mamba-ssm": "2.2.0"
+      },
+      "stages": [
+        {
+          "dataset": "803",
+          "seconds": 28.9257832899998,
+          "reused": false
+        },
+        {
+          "dataset": "812",
+          "seconds": 31.238665132999813,
+          "reused": false
+        },
+        {
+          "dataset": "810",
+          "seconds": 29.341304026000216,
+          "reused": false
+        }
+      ],
+      "reusedPriorMaps": false,
+      "clinicalAccuracy": null,
+      "review": "unreviewed",
+      "resorptionOutput": false
+    }
+  ],
+  "limitations": [
+    "No clinician reference masks or lesion annotations; no diagnostic accuracy measured",
+    "Classic source geometry is processed/unknown; full-scan axis hints disagree with canine FDI suggestions",
+    "Full runtime is the successful resumed attempt; earlier detector/prior computation and failed exports are excluded",
+    "No resorption label; inspected canine pocket remains partly included in tooth mask"
+  ],
+  "verification": {
+    "upstreamInterpolationAndLabelParity": "exact on 2/33-class FP16/FP32 resize/crop/transpose fixtures",
+    "archives": "actual TypeScript readers verified original source and native tooth/pulp bytes in both archive formats",
+    "testsPassed": 21,
+    "environmentDependentSkippedTests": 2
+  },
+  "blocked": {
+    "GEPAR3D": {
+      "status": "download denied",
+      "reason": "hf download dry-run: repository requires approval",
+      "url": "https://huggingface.co/tomek1911/GEPAR3D"
+    },
+    "ECR texture/SVM": {
+      "status": "not executable with published assets found",
+      "reason": "No trained SVM release or expert lesion annotations available; paper trains from annotated cases",
+      "url": "https://arxiv.org/html/2501.05236v1"
+    }
+  }
+}

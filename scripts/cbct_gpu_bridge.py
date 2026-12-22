@@ -94,7 +94,7 @@ def prepare(scan, output):
 
 
 def package(scan, prediction, output, model, weights_hash=None, label_scheme='none', preprocessing=None, provenance=None,
-            tooth_instances=None, instance_fdi=None):
+            tooth_instances=None, instance_fdi=None, pulp=None):
     if provenance:
         recorded=json.loads(Path(provenance).read_text())
         if recorded.get('weightsSha256') != weights_hash: raise ValueError('Model provenance weights fingerprint mismatch')
@@ -152,6 +152,7 @@ def package(scan, prediction, output, model, weights_hash=None, label_scheme='no
         'analysisModels':[{'id':model_id,'name':model,'version':'GPU adapter v1','weightsSha256':weights_hash,'preprocessing':preprocessing or {'registration':'NIfTI physical nearest to native grid'},'createdAt':now}],
         'caseNotes':'Unreviewed model output. Not a clinical accuracy validation.'}
     layer_arrays = []
+    pulp_prediction = None
     def fdi(value):
         if label_scheme == 'oralseg' and 3 <= value <= 34: return ((value-3)//8+1)*10+1+(value-3)%8
         if label_scheme == 'fdi' and value//10 in range(1,5) and value%10 in range(1,9): return value
@@ -176,11 +177,42 @@ def package(scan, prediction, output, model, weights_hash=None, label_scheme='no
         state['segmentGroups'].append({'id':gid,'studyId':study_id,'imageId':image_id,'name':model+' '+role,'visible':True,'opacity':.45,'segments':segments,'createdAt':now,'updatedAt':now})
         state['analysisLayers'].append({'id':gid,'role':role,'modelId':model_id,'predictionId':prefix+'-prediction'})
         layer_arrays.append((gid,role,array.astype('<u2')))
+    if pulp is not None:
+        pulp_image = sitk.ReadImage(str(pulp))
+        if pulp_image.GetDimension() != 3 or pulp_image.GetNumberOfComponentsPerPixel() != 1:
+            raise ValueError('Expected a scalar 3D pulp label image')
+        if not np.allclose(pulp_image.GetDirection(), reference.GetDirection(), atol=1e-5):
+            raise ValueError('Pulp directions differ from the source grid')
+        pulp_source = sitk.GetArrayFromImage(pulp_image)
+        if (not np.isfinite(pulp_source).all() or (pulp_source < 0).any() or (pulp_source > 65535).any() or
+            not np.equal(pulp_source, np.floor(pulp_source)).all()):
+            raise ValueError('Expected uint16-compatible pulp labels')
+        pulp_image = sitk.Resample(pulp_image, reference, sitk.Transform(), sitk.sitkNearestNeighbor, 0, sitk.sitkUInt16)
+        pulp_words = sitk.GetArrayFromImage(pulp_image).astype('<u2')
+        pid=prefix+'-pulp-prediction'
+        if np.any(pulp_words):
+            gid=prefix+'-pulp'; segments=[]
+            for value in np.unique(pulp_words):
+                n=int(value)
+                if n==0: continue
+                number=fdi(n)
+                name=f'Pulp for suggested tooth {number}' if number else f'Pulp region {n}'
+                segments.append({'id':gid+f'-{n}','value':n,'name':name,'color':'#fb7185','opacity':.65,
+                                 'visible':True,'locked':False,'voxelCount':int((pulp_words==n).sum()),'createdAt':now,'updatedAt':now})
+            state['segmentGroups'].append({'id':gid,'studyId':study_id,'imageId':image_id,'name':model+' pulp proposals',
+                                          'visible':True,'opacity':.65,'segments':segments,'createdAt':now,'updatedAt':now})
+            state['analysisLayers'].append({'id':gid,'role':'anatomy','modelId':model_id,'predictionId':pid})
+            layer_arrays.append((gid,'anatomy',pulp_words))
+        state['analysisLayers'].append({'id':pid,'role':'prediction','modelId':model_id})
+        pulp_prediction=(pid,'prediction',pulp_words)
+        state['analysisModels'][0]['preprocessing']['pulpLabelsSha256']=digest(pulp_words.tobytes())
     if state['segmentGroups']:
         state['activeSegmentGroupId']=state['segmentGroups'][0]['id']
     state['analysisLayers'].append({'id':prefix+'-prediction','role':'prediction','modelId':model_id})
     state['analysisRevisions']=[{'id':prefix+'-revision','at':now,'action':'Import unreviewed GPU prediction','modelId':model_id,'instanceIds':[t['id'] for t in state['toothInstances']]}]
     layer_arrays.append((prefix+'-prediction','prediction',words))
+    if pulp_prediction is not None:
+        layer_arrays.append(pulp_prediction)
     output=Path(output); output.parent.mkdir(parents=True,exist_ok=True)
     entries=[]; pred_entries=[]
     with zipfile.ZipFile(str(output)+'.cbcter.zip','w',zipfile.ZIP_DEFLATED) as archive:
@@ -218,6 +250,6 @@ def package(scan, prediction, output, model, weights_hash=None, label_scheme='no
 if __name__=='__main__':
     parser=argparse.ArgumentParser(); commands=parser.add_subparsers(dest='command',required=True)
     p=commands.add_parser('prepare'); p.add_argument('--scan',required=True); p.add_argument('--output',required=True)
-    p=commands.add_parser('package'); p.add_argument('--scan',required=True); p.add_argument('--prediction',required=True); p.add_argument('--output',required=True); p.add_argument('--model',required=True); p.add_argument('--weights-hash'); p.add_argument('--provenance'); p.add_argument('--label-scheme',choices=['none','oralseg','fdi'],default='none'); p.add_argument('--tooth-instances'); p.add_argument('--instance-fdi')
+    p=commands.add_parser('package'); p.add_argument('--scan',required=True); p.add_argument('--prediction',required=True); p.add_argument('--output',required=True); p.add_argument('--model',required=True); p.add_argument('--weights-hash'); p.add_argument('--provenance'); p.add_argument('--label-scheme',choices=['none','oralseg','fdi'],default='none'); p.add_argument('--tooth-instances'); p.add_argument('--instance-fdi'); p.add_argument('--pulp')
     args=vars(parser.parse_args()); command=args.pop('command')
     print(prepare(**args) if command=='prepare' else package(**args))
