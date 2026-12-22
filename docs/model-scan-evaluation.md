@@ -1,6 +1,6 @@
 # Segmentation on both native vendor scans — 4 October 2026
 
-The feasible models ran on both authorized vendor examples. They are **unreviewed proposals**, not validated clinical segmentations. OralSeg and TIPs were acquired but cannot run in this CPU environment; GEPAR3D's full checkpoint and TAPSeg's implementation are unavailable. Earlier clinic-scan counts are not results on these two examples.
+The 4 October CPU benchmark ran the feasible models on both authorized vendor examples. They are **unreviewed proposals**, not validated clinical segmentations. OralSeg and TIPs required a CUDA runtime; see the subsequent GPU tests below. Earlier clinic-scan counts are not results on these two examples.
 
 ## GPU follow-up — 13 October 2026
 
@@ -29,7 +29,8 @@ OralSeg used the pinned released checkpoint/code and the adapter's RAS, 0.6 mm,
 Published CUDA 12.2 Mamba/causal-convolution wheels worked with Python 3.10,
 Torch 2.2.0+cu121 and Colab's CUDA 13 driver. The runner now avoids toolkit builds
 and Python 3.11-only `hashlib.file_digest`. GPU execution is verified for this
-adapter; the interactive notebook itself and TIPs inference remain unexecuted.
+adapter; the interactive notebook itself remains unexecuted. The later TIPs CLI
+test is recorded below.
 
 ToothSeg used the verified catalog checkpoint hashes, fold 5, released CT
 normalization, full 256³ / 192³ patches, nnU-Net Gaussian averaging, overlap .5,
@@ -59,6 +60,50 @@ bridge tests and a synthetic rotated-geometry refinement test passed, along
 with related archive/chunk tests, TypeScript compilation and lint. Private scans,
 screenshots and predictions remain outside tracked files. The Colab session was
 terminated after downloading predictions and logs.
+
+### TIPs and resorption candidates — subsequent Colab CLI test
+
+The three released TIPs networks completed both classic exports on a new
+Tesla T4. Source revision `e563c7f3477d47cba9486f5b3a47fad100c48b68` and all
+three catalog checkpoint hashes were verified. Upstream automatic-centroid
+prior maps, 0.3 mm input resampling, released plans, 128³ patches, Gaussian
+fusion and default mirroring were retained. The detector uses step .5; tooth
+and pulp inference use upstream step .8. Integer results were physically
+resampled to the original grids with nearest neighbour.
+
+| Export | Tooth proposals ≥16 mm³ | Suggested FDI classes | Pulp-labelled native voxels | Completed adapter time |
+| --- | ---: | ---: | ---: | --- |
+| Full | 29 | 28; label 41 has two retained components | 118,813 | 360.3 s resumed attempt, excluding earlier detector/prior computation |
+| Partial | 12 | 7, with duplicate fragments | 36,602 | 114.6 s |
+
+Counts do not measure accuracy. The partial result has repeated numbers and
+incomplete outlines. Full-scan posterior labels also require review. In the
+inspected canine slices, TIPs changes the contour but still includes much of
+the dark pocket within the tooth. No lesion class is produced, and the pulp
+layer does not establish a resorption boundary. Neither scan has expert lesion
+annotations. The full classic scan's patient-axis hints disagree with both
+models' canine FDI suggestions; laterality must be confirmed before clinical
+interpretation. These results do not demonstrate an improvement in resorption
+segmentation over ToothSeg.
+
+The original exporter exceeded Colab host RAM during logit transfer and
+probability resizing. `run_tips_stage.py` exports in the inference process,
+applies the released interpolation independently per channel into a disk map,
+and evaluates softmax/label decisions in spatial chunks. Actual upstream
+interpolation values and resulting labels matched exactly for two/33 classes,
+FP16/FP32 inputs, resized/unchanged shapes, cropping and transpose tests.
+TIPs's `rstrip('.nii.gz')` prior-name bug was also repaired by renaming the
+generated file without changing its contents. The successful full run reused
+the same scan's verified detector/prior files after the failed export attempts;
+its reported time is not an end-to-end fresh-run benchmark.
+
+Complete and import archives preserve the scan, editable tooth/pulp proposals
+and immutable tooth/pulp predictions. Actual TypeScript readers verified full
+source hashes and all native mask bytes against downloaded NIfTI arrays and
+across both archive formats. Related archive tests passed (21 tests, two
+environment-dependent skips), along with compilation and lint. All proposals
+remain unreviewed. Predictions/logs were downloaded and the Colab session was
+terminated. Aggregate results are in [tips-gpu-results.json](tips-gpu-results.json).
 
 ## Scan results
 
@@ -105,8 +150,8 @@ MB here means 1,000,000 bytes. Checkpoint containers include training state; par
 | AMASSS skin | 249,703,167 B checkpoint (249.70 MB) | 124,782,376 B |
 | AMASSS airway | 249,785,919 B checkpoint (249.79 MB) | 124,782,376 B |
 | ToothSeg, two checkpoints | 495,868,996 B total (495.87 MB; 472.90 MiB) | 246,390,992 B total |
-| OralSeg | 428,278,566 B checkpoint (428.28 MB; 408.44 MiB) | Not instantiated without Mamba; stored tensors total 428,138,344 B |
-| TIPs | 1,258,074,583 B ZIP; three fold_all inference checkpoints total 1,015,548,971 B | Not instantiated without Mamba |
+| OralSeg | 428,278,566 B checkpoint (428.28 MB; 408.44 MiB) | Not measured in GPU follow-up; stored tensors total 428,138,344 B |
+| TIPs | 1,258,074,583 B ZIP; three fold_all inference checkpoints total 1,015,548,971 B | Not measured in GPU follow-up |
 
 TIPs fold_all checkpoints are 337,235,449 B (binary teeth), 337,672,633 B (pulp), and 340,640,889 B (tooth instances). The ZIP also contains a redundant 337,599,865 B pulp checkpoint outside fold_all. This package differs from historical reported sizes. GEPAR3D's public 7,920,382 B file is only a coarse one-class UNet, not the missing 33-class GEPAR3D model. TAPSeg has no measured weights.
 
@@ -114,7 +159,7 @@ TIPs fold_all checkpoints are 337,235,449 B (binary teeth), 337,672,633 B (pulp)
 
 [Open the experimental Colab GPU runner](https://colab.research.google.com/github/ahzs645/CBCTer/blob/main/notebooks/CBCTer_GPU_models.ipynb).
 
-1. Choose a Colab GPU runtime. Free availability is not guaranteed. No cloud GPU was launched or tested in this CPU session.
+1. Choose a Colab GPU runtime. Free availability is not guaranteed. The CLI T4 tests above are separate from the interactive notebook.
 2. Select OralSeg or TIPs. The notebook creates an isolated Python 3.10/Torch CUDA/Mamba environment and pins upstream code versions. CUDA/Mamba installation can still fail as Colab images change; retain the log rather than replacing the model with a stub.
 3. Export **Scan only** from CBCTer and upload its native compact `.cbct.zip` to the notebook. This explicitly sends the chosen scan to the user's Google runtime; the CBCTer viewer does not upload it automatically.
 4. Download `.cbct.zip` for complete streamed viewing or `.cbcter.zip` for **Review teeth → Import model result** on the matching full native grid.
@@ -122,7 +167,7 @@ TIPs fold_all checkpoints are 337,235,449 B (binary teeth), 337,672,633 B (pulp)
 
 The archive bridge verifies every native chunk and full scan hash, reads NIfTI physical registration, maps labels back with nearest-neighbour sampling and emits native analysis chunks. It preserves original model predictions and provenance, keeps FDI separate from instance identity, and rejects mismatching scan/display bindings during import. The importer adds results while preserving notes, chart, measurements, accepted/corrected outlines and view. Repeated imports of the same archive are rejected. Phone editing budgets are checked before labelmap inflation; larger complete cases remain viewable by streaming.
 
-The bridge has been executed and checked with actual CPU predictions, and a synthetic rotated-geometry cross-language test. Notebook syntax, checkpoint structure and source preprocessing have been checked. **The OralSeg and TIPs GPU adapters have not been executed on a GPU**, so no inference success, runtime or quality is claimed for them. OralSeg uses the published validation settings (RAS, 0.6 mm, [0,2500] → [0,1], 64³ windows, overlap 0.5) and strict checkpoint loading. TIPs runs its upstream teeth/instance/pulp pipeline; this notebook exports the tooth instances. Upstream TIPs does not propagate every subprocess failure: inspect every stage and output. Pulp outputs remain in its runtime for separate review.
+The bridge has been checked with actual CPU and CLI GPU predictions and a synthetic rotated-geometry cross-language test. Notebook syntax, checkpoint structure and source preprocessing have been checked; the notebook itself remains unexecuted. OralSeg uses the published validation settings (RAS, 0.6 mm, [0,2500] → [0,1], 64³ windows, overlap 0.5) and strict checkpoint loading. The tested TIPs CLI adds checked subprocesses, bounded-memory export and separate pulp layers; the older notebook exports tooth instances only. Upstream TIPs does not propagate every subprocess failure: inspect every stage and output when using that notebook.
 
 OralSeg weights are published under CC-BY-NC-4.0. They need separate permission for commercial deployment. TIPs and other third-party weight licensing must be checked before public redistribution; no newly acquired weights are committed or deployed by this change. This runner is an optional research workflow, not a hosted CBCTer inference service.
 
@@ -152,7 +197,9 @@ CBCTER_MODEL_EVALUATION_ROOT="$EVALUATION_ROOT" npm run test:e2e -- --grep 'mode
 
 Acquire public models from [DentalSegmentator Zenodo 10829675](https://zenodo.org/records/10829675), [SADT model releases](https://github.com/DCBIA-OrthoLab/SlicerAutomatedDentalTools/releases), [AMASSS release](https://github.com/DCBIA-OrthoLab/SlicerAutomatedDentalTools/releases/tag/AMASSS_CBCT), [ToothSeg Zenodo 14893540](https://zenodo.org/records/14893540), [OralSeg weights](https://huggingface.co/aiadir/OralSeg), and [TIPs](https://github.com/TaoZhong11/TIPs). `scripts/download_model_zip_members.py` can select plans/dataset/checkpoints from large public ZIPs using verified HTTP range lengths and ZIP CRC. Verify hashes against the artifact catalog. Do not use the full large checkpoint container as a browser weight download; ONNX exports need separate numerical/browser validation and licensing.
 
-GEPAR3D was inspected at [tomek1911/GEPAR3D](https://github.com/tomek1911/GEPAR3D); its linked public folder contains only a coarse checkpoint and auxiliary class weights/Wasserstein matrix. [TAPSeg](https://github.com/simzhangbest/TAPSeg) states that code, models and inference scripts will be released later. Both remain blocked before scan inference, rather than failed quality tests.
+GEPAR3D's older public folder contained only a coarse checkpoint and auxiliary assets. On 13 October, the full model was listed in the [gated Hugging Face repository](https://huggingface.co/tomek1911/GEPAR3D), but an authenticated `hf download --dry-run` was denied because author approval is required. No GEPAR3D quality test was performed. The model card does not establish performance on resorbed roots. [TAPSeg](https://github.com/simzhangbest/TAPSeg) remains a release announcement without the required runnable assets.
+
+The [external cervical resorption texture/SVM study](https://arxiv.org/html/2501.05236v1) uses expert tooth/lesion annotations to train a classifier on a small longitudinal cohort. No released trained classifier was found, so it was not run on these scans. Pulp segmentation alone is not an ECR lesion classifier.
 
 ## Validation performed
 

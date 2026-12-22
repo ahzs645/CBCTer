@@ -21,7 +21,14 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 900 },
+        // macOS: patched system Chrome with the sandbox on. CI keeps its own browser.
+        ...(process.platform === 'darwin'
+          ? { channel: 'chrome', launchOptions: { chromiumSandbox: true } }
+          : {}),
+      },
     },
   ],
   webServer: {
