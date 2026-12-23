@@ -32,6 +32,7 @@ import {
 } from '../lib/segmentation/types';
 import { useSegmentation } from '../lib/segmentation/useSegmentation';
 import { cn } from '../utils/cn';
+import { overlayScroll } from '../components/overlayScroll';
 
 interface ToothExtractionPageProps {
   app: ViewerApp;
@@ -334,7 +335,7 @@ export default function ToothExtractionPage({ app }: ToothExtractionPageProps) {
                 </div>
               ) : null}
 
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <div ref={overlayScroll} className="min-h-0 flex-1 overflow-y-auto">
                 {seg.visibleItems.map((item) => {
                   const status = seg.reviewStatus(item);
                   const isSelected = item.label === selectedItem.label;

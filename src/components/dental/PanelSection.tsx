@@ -159,17 +159,21 @@ export function Hint({
   children,
   more,
   className,
+  floating = false,
 }: {
   children?: ReactNode;
   /** The longer explanation, shown on request. */
   more?: ReactNode;
   className?: string;
+  /** Lay the explanation over what is below instead of pushing it down. */
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div
       className={cn(
         'text-[11px] leading-snug text-slate-400',
+        floating && 'relative',
         // Room for a finger above the info button when it follows a control.
         children && '[@media(pointer:coarse)]:pt-2',
         className,
@@ -185,7 +189,17 @@ export function Hint({
           />
         ) : null}
       </p>
-      {open ? <div className="mt-1 text-slate-300">{more}</div> : null}
+      {open ? (
+        <div
+          className={
+            floating
+              ? 'absolute left-0 top-full z-40 mt-2 w-72 rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-slate-300 shadow-xl shadow-black/40'
+              : 'mt-1 text-slate-300'
+          }
+        >
+          {more}
+        </div>
+      ) : null}
     </div>
   );
 }

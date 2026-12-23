@@ -10,10 +10,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../utils/cn';
+import { overlayScroll } from './overlayScroll';
 
 export interface SelectOption {
   value: string;
   label: ReactNode;
+  /** Shown on the closed button instead of the label. */
+  short?: ReactNode;
 }
 
 const VARIANT_CLASSES = {
@@ -39,6 +42,7 @@ interface SelectProps {
   align?: 'left' | 'right';
   className?: string;
   buttonClassName?: string;
+  disabled?: boolean;
   'aria-label'?: string;
 }
 
@@ -66,11 +70,12 @@ export function Select({
   align = 'left',
   className,
   buttonClassName,
+  disabled = false,
   'aria-label': ariaLabel,
 }: SelectProps) {
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -79,7 +84,7 @@ export function Select({
     0,
     options.findIndex((option) => option.value === value),
   );
-  const selectedLabel = options[selectedIndex]?.label ?? '';
+  const selectedLabel = options[selectedIndex]?.short ?? options[selectedIndex]?.label ?? '';
 
   const computePosition = (): MenuPosition | null => {
     const trigger = triggerRef.current;
@@ -131,6 +136,22 @@ export function Select({
     return () =>
       document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open]);
+
+  // Options can be wider than the button: keep the menu inside the window.
+  useLayoutEffect(() => {
+    const menu = listRef.current;
+    if (!menu || !position) return;
+    const over = position.left + menu.offsetWidth - (window.innerWidth - 8);
+    if (over > 0) menu.style.left = `${Math.max(8, position.left - over)}px`;
+  }, [position]);
+
+  // Keep the option chosen with the arrow keys (or the current one) in view.
+  useEffect(() => {
+    if (open && position)
+      document
+        .getElementById(`${id}-opt-${activeIndex}`)
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [open, position, activeIndex, id]);
 
   const openMenu = () => {
     setActiveIndex(selectedIndex);
@@ -203,13 +224,14 @@ export function Select({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => (open ? close(false) : openMenu())}
         onKeyDown={onKeyDown}
         className={cn(
-          'inline-flex w-full items-center justify-between gap-1 rounded border font-medium outline-none transition',
+          'inline-flex w-full items-center justify-between gap-1 rounded border font-medium outline-none transition disabled:opacity-40',
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],
           buttonClassName,
@@ -228,11 +250,8 @@ export function Select({
 
       {open && position
         ? createPortal(
-            <ul
+            <div
               ref={listRef}
-              role="listbox"
-              aria-activedescendant={`${id}-opt-${activeIndex}`}
-              tabIndex={-1}
               onKeyDown={onKeyDown}
               style={{
                 position: 'fixed',
@@ -244,9 +263,18 @@ export function Select({
                 left: position.left,
                 minWidth: position.minWidth,
                 maxHeight: position.maxHeight,
+                maxWidth: 'calc(100vw - 16px)',
               }}
-              className="z-[60] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 p-1 text-sm text-slate-100 shadow-xl shadow-slate-950/40 ring-1 ring-black/20 focus:outline-none"
+              className="z-[60] flex rounded-md border border-slate-700 bg-slate-900 text-sm text-slate-100 shadow-xl shadow-slate-950/40 ring-1 ring-black/20 focus:outline-none"
             >
+              <div ref={overlayScroll} className="min-h-0 flex-1 overflow-y-auto">
+              <ul
+                role="listbox"
+                aria-label={ariaLabel}
+                aria-activedescendant={`${id}-opt-${activeIndex}`}
+                tabIndex={-1}
+                className="p-1 outline-none"
+              >
               {options.map((option, index) => {
                 const isSelected = option.value === value;
                 const isActive = index === activeIndex;
@@ -273,7 +301,9 @@ export function Select({
                   </li>
                 );
               })}
-            </ul>,
+              </ul>
+              </div>
+            </div>,
             document.body,
           )
         : null}

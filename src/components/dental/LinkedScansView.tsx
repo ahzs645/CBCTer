@@ -19,6 +19,7 @@ import { Button } from "../Button";
 import { FOCUS_RING } from "../Button.constants";
 import { Hint } from "./PanelSection";
 import { useFocusTrap } from "./useFocusTrap";
+import { overlayScroll } from '../overlayScroll';
 
 const PLANES: LinkedPlane[] = ["axial", "coronal", "sagittal"];
 // Swatches for the colour comparison, matching linkedSlice().
@@ -98,7 +99,7 @@ export function LinkedScansView({
         if (event.key === "Escape") onClose();
       }}
     >
-      <div className="flex max-h-dvh w-full max-w-6xl flex-col overflow-y-auto border-slate-700 bg-slate-900 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] md:max-h-[92dvh] md:rounded-xl md:border">
+      <div ref={overlayScroll} className="flex max-h-dvh w-full max-w-6xl flex-col overflow-y-auto border-slate-700 bg-slate-900 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] md:max-h-[92dvh] md:rounded-xl md:border">
         <header className="flex items-center gap-2 border-b border-slate-800 px-3 py-2">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
             {t("dental.linked.title")}

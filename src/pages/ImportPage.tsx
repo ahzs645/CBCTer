@@ -29,6 +29,7 @@ import {
   subscribeRecentCases,
   type RecentCase,
 } from '../lib/project/recentCases';
+import { overlayScroll } from '../components/overlayScroll';
 
 interface ImportPageProps {
   app: ViewerApp;
@@ -177,7 +178,7 @@ export default function ImportPage({ app }: ImportPageProps) {
     );
 
   return (
-    <main className="min-h-screen overflow-y-auto bg-slate-950 text-slate-100">
+    <main ref={overlayScroll} className="h-dvh overflow-y-auto bg-slate-950 text-slate-100">
       {dragging ? (
         <div
           className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-slate-950/85 text-lg font-medium text-sky-100"

@@ -365,13 +365,13 @@ export default function TeethModelView({
             ))}
         </div>
       </div>
-      <div className="grid gap-x-6 gap-y-1 border-t border-slate-800 px-3 py-2 sm:grid-cols-[1fr_1fr_auto]">
+      <div className="grid gap-x-6 gap-y-1 border-t border-slate-800 px-3 py-2 sm:grid-cols-[1fr_1fr_16rem]">
         {hasBothJaws
           ? slider(t('dental.model3d.open'), open, MAX_OPEN, `${Math.round(open)}°`, setOpen)
           : null}
         {slider(t('dental.model3d.spread'), spread, MAX_SPREAD_MM, t('dental.units.mm', { value: Math.round(spread) }), setSpread)}
         <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
-          <span aria-live="polite">{chosen ? chosen.name : t('dental.model3d.tap')}</span>
+          <span className="min-w-0 truncate" aria-live="polite">{chosen ? chosen.name : t('dental.model3d.tap')}</span>
           {chosen ? (
             <Button variant="primary" size="sm" className="touch-target" onClick={() => onShow(chosen.id)}>
               {t('dental.model3d.show')}

@@ -176,8 +176,9 @@ On this case:
 
 So there is one upper premolar per side, consistent with orthodontic
 premolar extraction, which the patient can confirm. The streamed viewer
-offers **Treat as one**, which applies to the view, isolation, 3D and STL
-export, is saved on the device and travels in share links. The full editor
+joins such parts when the scan opens, notes it in the *Changes* list and lets
+them be taken apart again. That applies to the view, isolation, 3D and STL
+export, is saved in the package and travels in share links. The full editor
 offers **Merge**, which writes the label volume.
 
 ### Printable arch model
@@ -567,6 +568,15 @@ refuse to open this 512³ case fully, on purpose, because of memory.
   3D, with the full-size button (`PaneSizeButton`) at its right end. Enlarging
   a slice keeps the 3D angle.
 - On phones the full editor's buttons share the line with the scan name.
+
+### Nothing moves
+
+- On and off are buttons (`Toggle`, a `switch` for screen readers), not
+  checkboxes.
+- Tool rows are icons of a fixed size with a tooltip (`TooltipLayer` shows any
+  `title` quickly). More settings open in a `Popover` over the picture.
+- A control that does not apply is dimmed, not removed.
+- Scroll bars lie over the content and fade (`overlayScroll`).
 
 ### Still open
 

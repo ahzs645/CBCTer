@@ -27,6 +27,9 @@ import {
   type ToothModelRequest,
 } from './ToothPicker';
 import { localToothLabel } from './toothNames';
+import { Toggle } from '../Toggle';
+import { chartMissing } from '../../lib/case/toothCorrections';
+import { overlayScroll } from '../overlayScroll';
 interface Props {
   detector: DetectorControls;
   comparison: CompareControls;
@@ -183,6 +186,7 @@ export function ToothReviewPanel(p: Props) {
   const isolated = p.state.toothVisibility === 'selected';
   return (
     <aside
+      ref={overlayScroll}
       role="region"
       aria-label={t('dental.review.region')}
       className={
@@ -313,6 +317,7 @@ export function ToothReviewPanel(p: Props) {
                 focusId={selected?.id}
                 multi={p.multi}
                 touch={p.touch}
+                missing={chartMissing(p.state)}
                 onSelect={(id, additive) => p.onSelect(id, additive)}
               />
               <div className="flex items-center gap-2">
@@ -368,17 +373,11 @@ export function ToothReviewPanel(p: Props) {
                 }
               />
               {isolated ? (
-                <label className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11 text-xs">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-sky-400"
-                    checked={p.state.showSurroundingBone ?? false}
-                    onChange={(e) =>
-                      p.onVisibility('selected', e.target.checked)
-                    }
-                  />
-                  {t('dental.review.showBone')}
-                </label>
+                <Toggle
+                  label={t('dental.review.showBone')}
+                  checked={p.state.showSurroundingBone ?? false}
+                  onChange={(on) => p.onVisibility('selected', on)}
+                />
               ) : null}
             </section>
           ) : null}

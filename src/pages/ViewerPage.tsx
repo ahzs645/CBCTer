@@ -152,6 +152,7 @@ import {
 } from '../lib/dental/report';
 import { useUnsavedWarning } from '../app/useUnsavedWarning';
 import { applyStreamedCorrections } from '../lib/case/applyCorrections';
+import { applyMissing, logToRevisions } from '../lib/case/toothCorrections';
 import { compute } from '../lib/dental/computeClient';
 import {
   composeSnapshots,
@@ -243,6 +244,7 @@ import type { SurfaceMeshPreview } from '../lib/volume/three-preview';
 import { resampleLabelmap } from '../lib/volume';
 import { VolumeAxis, type SliceImage, type Vec3 } from '../types';
 import { cn } from '../utils/cn';
+import { overlayScroll } from '../components/overlayScroll';
 
 interface ViewerPageProps {
   app: ViewerApp;
@@ -1462,6 +1464,11 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
             state: {
               ...restored.state,
               toothInstances: applied.instances,
+              toothFindings: applyMissing(restored.state.toothFindings ?? [], corrections),
+              analysisRevisions: [
+                ...(restored.state.analysisRevisions ?? []),
+                ...logToRevisions(corrections.log ?? []),
+              ],
               segmentGroups: restored.state.segmentGroups.map((group) => {
                 if (!changed.has(group.id)) return styled(group);
                 const values = new Set(
@@ -5811,7 +5818,7 @@ function DenseViewerPage({ app, initialMeasurements = [], initialView }:
                 {t('common.hide')}
               </Button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-950">
+            <div ref={overlayScroll} className="min-h-0 flex-1 overflow-y-auto bg-slate-950">
               {sidebar}
             </div>
           </div>

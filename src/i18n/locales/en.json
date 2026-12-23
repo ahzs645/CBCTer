@@ -831,7 +831,8 @@
         "lowerRight": "Lower right",
         "lowerLeft": "Lower left"
       },
-      "pickGroup": "Select a group…"
+      "pickGroup": "Select a group…",
+      "missing": "{{fdi}} {{name}}: missing"
     },
     "review": {
       "region": "Tooth review",
@@ -1065,7 +1066,6 @@
       "splitsShort_one": "One tooth looks cut in two.",
       "splitsShort_other": "{{count}} teeth look cut in two.",
       "splitsDetail": "Each pair shares a large surface, while real neighbours only touch at small points. Joining is saved on this device and in share links.",
-      "splitPairShort": "{{a}} + {{b}}",
       "summaryAdded_one": "{{count}} added",
       "summaryAdded_other": "{{count}} added",
       "summaryTraced": "{{count}} of 2 traced",
@@ -1077,8 +1077,6 @@
       "teethInfo": "Tap a tooth here or on a slice. Right and left are the patient’s. “Only selected” shows the chosen teeth alone and builds a sharp 3D view of them.",
       "lookCloser": "Look closer",
       "join": "Join",
-      "joined_one": "{{count}} split tooth joined.",
-      "joined_other": "{{count}} split teeth joined.",
       "checkConfirm": "Automatic, not a diagnosis. Ask your dentist."
     },
     "hint": {
@@ -1104,7 +1102,7 @@
       "right": "R",
       "left": "L",
       "cross": "Across the jaw here",
-      "tapHint": "Tap the panorama to choose a spot. The small picture shows the slice across the jaw there.",
+      "tapHint": "Tap a tooth or a number to put its number right, join its parts or mark a gap as missing. The picture beside it shows the slice across the jaw there.",
       "jump": "Show in slices",
       "save": "Save picture",
       "thickness": "Layer thickness",
@@ -1113,7 +1111,8 @@
       "fromTeeth": "The curve follows the outlined teeth.",
       "fromGreys": "No teeth are outlined, so the curve is estimated from the densest parts.",
       "about": "Made from this scan at reduced detail. Structures away from the curve look blurred or stretched, as on a panoramic X-ray. Do not measure on it.",
-      "failed": "The panorama could not be made from this scan."
+      "failed": "The panorama could not be made from this scan.",
+      "thicknessMm": "Layer thickness, mm"
     },
     "model3d": {
       "open3d": "Teeth in 3D",
@@ -1198,6 +1197,56 @@
       "about": "Both scans are put on one scale: soft tissue is 0 and the tooth’s own dentine is 1. Less dense can mean decay, resorption, or drilling and a removed filling; denser can mean a filling or root canal treatment. Changes smaller than about 8 mm³ (a 2 mm cube), the outer half millimetre of the tooth and the edge of the scan are not judged, so “no large change” does not rule out decay. Automatic and unvalidated; ask your dentist.",
       "unknownMany_other": "{{count}} more teeth are cut off or outside the other scan.",
       "unknownMany_one": "{{count}} more tooth is cut off or outside the other scan."
+    },
+    "edit": {
+      "number": "Tooth number",
+      "exchange": "in use: exchange",
+      "separate": "This tooth was in two pieces and is joined. Take it apart again",
+      "join": "Join with its other part",
+      "missing": "Missing",
+      "missingHint": "Mark this tooth as missing. It is saved with the scan and in exports.",
+      "outline": "Outline this tooth on the slices",
+      "choose": "Choose a tooth or an empty position.",
+      "undo": "Undo last change",
+      "sequence": "Number the other teeth in a row from here"
+    },
+    "log": {
+      "title": "Changes",
+      "about": "The model sometimes cuts one tooth into two pieces with two numbers. Pieces that share a large surface are joined when the scan opens. Every change is listed here and saved in the exported package.",
+      "empty": "Nothing changed yet.",
+      "auto": "automatic",
+      "join": "{{a}} and {{b}} joined as {{to}}",
+      "separate": "{{a}} taken apart again",
+      "number": "{{a}} is now {{to}}",
+      "exchange": "{{a}} and {{b}} exchanged numbers",
+      "missing": "{{a}} marked as missing",
+      "present": "{{a}} no longer marked as missing",
+      "swapSides": "Left and right numbers swapped",
+      "unswapSides": "Left and right numbers swapped back",
+      "mirror": "Scan marked as a mirror image",
+      "unmirror": "Scan no longer marked as a mirror image",
+      "copyNumbers": "Numbers taken from the other scan: {{teeth}}",
+      "add": "{{a}} outlined by hand",
+      "remove": "Outline of {{a}} removed",
+      "undo": "Undone: {{what}}",
+      "of": {
+        "join": "join",
+        "separate": "separation",
+        "number": "new number",
+        "exchange": "exchange of numbers",
+        "missing": "marked as missing",
+        "present": "no longer missing",
+        "swapSides": "swap of sides",
+        "unswapSides": "swap of sides",
+        "mirror": "mirror image",
+        "unmirror": "mirror image",
+        "copyNumbers": "numbers from the other scan",
+        "add": "outline by hand",
+        "remove": "removal of an outline",
+        "sequence": "numbering in a row"
+      },
+      "joinMany": "Joined: {{teeth}}",
+      "sequence": "Numbered in a row: {{teeth}}"
     }
   },
   "streaming": {
@@ -1239,6 +1288,8 @@
     "scanOf": "Scan {{n}} of {{total}}",
     "open": "Open another scan of this file",
     "compareWith": "Compare with {{name}}",
-    "unsaved": "Edits since the last save are lost when you open the other scan. Continue?"
+    "unsaved": "Edits since the last save are lost when you open the other scan. Continue?",
+    "included": "included",
+    "leftOut": "left out"
   }
 }

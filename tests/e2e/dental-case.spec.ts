@@ -874,7 +874,7 @@ test('two scans travel in one file, smaller if asked, and switch in place', asyn
   await page.getByRole('button', { name: 'Export .cbct.zip' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export scan and analysis' });
   await dialog.getByLabel('Scan file to add').setInputFiles(second);
-  await expect(dialog.getByRole('checkbox', { name: 'second' })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'second' })).toBeChecked();
   await expect(dialog.getByLabel('Exact', { exact: true })).toBeChecked();
   await dialog.getByLabel('Smaller', { exact: true }).check();
   const download = page.waitForEvent('download');
@@ -901,4 +901,57 @@ test('two scans travel in one file, smaller if asked, and switch in place', asyn
   await expect(
     page.getByTestId('progressive-viewer').getByText('CT_20260101000000').first(),
   ).toBeVisible();
+});
+
+test('numbers and gaps set in the panorama are logged and travel in the file', async ({
+  page,
+}) => {
+  await openCase(page);
+  const open = page.getByRole('button', { name: 'Panorama', exact: true });
+  await open.click();
+  const panorama = page.getByRole('dialog', { name: 'Panorama' });
+  await expect(panorama.getByTestId('panorama-image')).toHaveAttribute('data-ready', '1');
+  await panorama.getByRole('button', { name: /^16 .*no outline/ }).click();
+  await panorama.getByRole('switch', { name: 'Missing' }).click();
+  await panorama.getByRole('button', { name: /^Tooth 11 / }).click();
+  await panorama.getByRole('button', { name: 'Tooth number' }).click();
+  await page.getByRole('option', { name: /^14/ }).click();
+  await panorama.getByRole('button', { name: /^17 .*no outline/ }).click();
+  await panorama.getByRole('switch', { name: 'Missing' }).click();
+  await panorama.getByRole('button', { name: 'Undo last change' }).first().click();
+  const lines = ['Undone: marked as missing', '17 marked as missing', '11 is now 14', '16 marked as missing'];
+  for (const [i, line] of lines.entries())
+    await expect(panorama.getByTestId('edit-log').getByRole('listitem').nth(i)).toContainText(line);
+
+  await panorama.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export scan and analysis' });
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export .cbct.zip' }).click();
+  const path = join(root, 'numbered.cbct.zip');
+  await (await download).saveAs(path);
+  const reader = await openChunkedReader({ blob: new Blob([await readFile(path)]) });
+  const edits = (await readCaseMetadata(reader))!.edits!;
+  expect(edits.missingTeeth).toEqual([16]);
+  expect(Object.values(edits.toothNumbers!)).toEqual([14]);
+  expect(edits.log!.map((entry) => entry.action)).toEqual([
+    'missing',
+    'number',
+    'missing',
+    'undo',
+  ]);
+
+  // Without this browser's own draft, only the file can bring them back.
+  await page.evaluate(async () => {
+    for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name!);
+  });
+  await page.goto('/');
+  await page.getByTestId('zip-input').setInputFiles(path);
+  await expect(page.getByRole('button', { name: /^16 .*missing/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Tooth 14 / })).toBeVisible();
+  await page.getByRole('button', { name: 'Full editor' }).click();
+  // The full editor charts the gap as a finding.
+  await page.getByRole('button', { name: /^16 Upper Right/ }).click();
+  await expect(
+    page.getByRole('button', { name: 'Missing', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
 });

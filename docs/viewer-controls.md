@@ -37,9 +37,25 @@ Everything is reference-only; it is not a diagnostic device.
 - **Find teeth** runs the tooth detector on a scan without outlines. Once there
   are outlines the same button reads *Review teeth*.
 
+### Correcting teeth in the panorama
+
+Pick a tooth or an empty position, in the picture or in the chart below it:
+
+- **Number**: choose the right one. A number already in use is exchanged.
+  When neighbours have no number, *number the others in a row* fills them in.
+- **Missing**: mark an empty position where there is no tooth.
+- **Take apart / join**: one tooth outlined as two parts is joined when the
+  scan opens. Parts taken apart stay apart.
+- **Changes** lists every correction with its time, automatic ones included,
+  and undoes the last one.
+
+The same controls are in the side panel. Corrections and the list are saved
+with the library entry and in the exported `.cbct.zip`
+([format](dental-case.md#corrections-and-the-action-log)).
+
 ### 3D looks
 
-The menu in the 3D pane picks how the scan is drawn:
+*Adjust the look* in the 3D pane picks how the scan is drawn:
 
 | Look | Shows |
 | --- | --- |
@@ -52,7 +68,8 @@ The menu in the 3D pane picks how the scan is drawn:
 
 *Colour teeth* (streamed viewer, scans with outlines) paints each outlined
 tooth and lets the bone go translucent so the roots show. The sliders button
-opens *Hide less dense tissue*, *Opacity*, planes, grid, camera and OBJ import. The bone level comes from the
+opens the looks, *Hide less dense tissue*, *Opacity*, planes, grid and OBJ
+import in a panel that floats over the picture. The bone level comes from the
 scan's own greys, so scans without calibrated values work too. The picture is
 coarser while you turn it and sharpens when you stop.
 

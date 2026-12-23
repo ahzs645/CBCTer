@@ -61,28 +61,25 @@ function IconButton({
   active = false,
   onClick,
   children,
-  showLabel = false,
   shortcut,
 }: {
   label: string;
   active?: boolean;
   onClick: () => void;
   children: ReactNode;
-  showLabel?: boolean;
   shortcut?: string;
 }) {
   return (
     <Button
       variant="quiet"
-      size="sm"
+      size="icon"
       pressed={active}
       aria-label={label}
       title={shortcut ? `${label} (${shortcut})` : label}
       onClick={onClick}
-      className="h-8 shrink-0 text-xs"
+      className="h-8 w-8 shrink-0"
     >
       {children}
-      {showLabel ? <span className="hidden 2xl:inline">{label}</span> : null}
     </Button>
   );
 }
@@ -146,7 +143,6 @@ export function DentalToolbar({
                 label={t(`dental.toolbar.${item.labelKey}`)}
                 shortcut={item.shortcut}
                 active={activeTool === item.tool}
-                showLabel
                 onClick={() =>
                   onToolChange(
                     activeTool === item.tool && item.tool !== 'crosshair'
@@ -167,7 +163,8 @@ export function DentalToolbar({
           aria-label={t('dental.presets.title')}
           value={activePresetId ?? ''}
           onChange={(value) => onPresetChange(value as DentalWindowPresetId)}
-          buttonClassName="min-w-[8.5rem]"
+          className="w-44 shrink-0"
+          block
           options={[
             ...(activePresetId
               ? []
@@ -182,7 +179,6 @@ export function DentalToolbar({
           label={t('dental.toolbar.invert')}
           shortcut="I"
           active={invert}
-          showLabel
           onClick={() => onInvertChange(!invert)}
         >
           <SunMoon className="h-4 w-4" aria-hidden="true" />
@@ -220,6 +216,8 @@ export function DentalToolbar({
           <Select
             size="sm"
             aria-label={t('dental.toolbar.layout')}
+            className="w-36"
+            block
             value={layout}
             onChange={(value) => onLayoutChange(value as DentalLayout)}
             options={[
@@ -234,7 +232,7 @@ export function DentalToolbar({
       <Divider />
       <div className="flex shrink-0 items-center gap-0.5">
         {onOpenPanoramic ? (
-          <IconButton label={t('dental.toolbar.panoramic')} showLabel onClick={onOpenPanoramic}>
+          <IconButton label={t('dental.toolbar.panoramic')} onClick={onOpenPanoramic}>
           <ScanLine className="h-4 w-4" aria-hidden="true" />
         </IconButton>
         ) : null}
@@ -249,7 +247,7 @@ export function DentalToolbar({
         </IconButton>
         ) : null}
         {onReport ? (
-          <IconButton label={t('dental.toolbar.report')} showLabel onClick={onReport}>
+          <IconButton label={t('dental.toolbar.report')} onClick={onReport}>
           <FileText className="h-4 w-4" aria-hidden="true" />
         </IconButton>
         ) : null}

@@ -35,6 +35,7 @@ import type { Vec3 } from '../types';
 import { cn } from '../utils/cn';
 import { Button } from './Button';
 import { Select } from './Select';
+import { Toggle } from './Toggle';
 
 type WorkflowTab =
   | 'chart'
@@ -317,12 +318,13 @@ export function StudyWorkflowPanel({
                   key={preset.id}
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded border border-slate-800 bg-slate-950/70 px-2 py-1.5"
                 >
-                  <label className="flex min-w-0 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={visibleTissuePresets[preset.id] ?? true}
-                      onChange={() => onToggleTissuePreset(preset.id)}
-                    />
+                  <Toggle
+                    label={preset.label}
+                    variant="quiet"
+                    checked={visibleTissuePresets[preset.id] ?? true}
+                    onChange={() => onToggleTissuePreset(preset.id)}
+                    className="min-w-0 justify-start gap-2 px-1.5 text-left"
+                  >
                     <span
                       className="h-3 w-3 shrink-0 rounded-sm"
                       style={{ backgroundColor: preset.color }}
@@ -336,7 +338,7 @@ export function StudyWorkflowPanel({
                         {formatRange(preset.range)}
                       </span>
                     </span>
-                  </label>
+                  </Toggle>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -349,22 +351,18 @@ export function StudyWorkflowPanel({
             </div>
           </div>
           <div className="rounded border border-slate-800 bg-slate-950 p-2">
-            <label className="flex items-center gap-2 text-slate-300">
-              <input
-                type="checkbox"
-                className="h-3.5 w-3.5 accent-sky-400"
-                checked={Boolean(state.cropBounds?.enabled)}
-                onChange={(event) =>
-                  onUpdateStudyViewState({
-                    cropBounds: {
-                      ...(state.cropBounds ?? createFullCropBounds(dimensions)),
-                      enabled: event.currentTarget.checked,
-                    },
-                  })
-                }
-              />
-              {t('workflow.study.crop')}
-            </label>
+            <Toggle
+              label={t('workflow.study.crop')}
+              checked={Boolean(state.cropBounds?.enabled)}
+              onChange={(enabled) =>
+                onUpdateStudyViewState({
+                  cropBounds: {
+                    ...(state.cropBounds ?? createFullCropBounds(dimensions)),
+                    enabled,
+                  },
+                })
+              }
+            />
             <div className="mt-1 text-[11px] text-slate-500">
               {state.cropBounds
                 ? `${state.cropBounds.min.join(', ')} to ${state.cropBounds.max.join(', ')}`

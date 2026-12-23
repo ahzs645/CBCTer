@@ -22,6 +22,7 @@ case.cbct.zip
 ├── analysis/manifest.json          analysis version 1
 ├── analysis/layer-N/*.zst          masks, anatomy, teeth, predictions
 ├── meshes/N.stl                    optional physical-mm surfaces
+├── analysis/edits.json             corrections made in the quick viewer
 └── study.json                      notes, measurements, chart, arch, review state
 ```
 
@@ -30,6 +31,22 @@ The scan manifest advertises `extensions.analysis`. Version-2 readers that ignor
 Analysis uses canonical native XYZ geometry, X-fastest little-endian uint16 labels, background zero, canonical 64³ edge-aware chunks and the same reversible row-X delta/byte shuffle + Zstd codec as the scan. Binary masks are stored as 0/1 labels and validated before conversion back to Uint8. Each layer records role, ID, original prediction reference and optional model ID. File paths use indices rather than user names or IDs.
 
 Every compressed block has a SHA-256 of its uncompressed words. `hashKind: ordered-chunk-sha256` explicitly identifies the layer root: SHA-256 of the JSON array of ordered raw block hashes. Study and STL bytes have separate hashes. Chunk coverage, checksums, source transforms, instance dictionaries and bounds are checked on import. Scan and analysis readers share one bounded LRU; per-plane label buffers only retain the current planes. Full workspace buffers are transferred from the worker rather than copied.
+
+### Corrections and the action log
+
+`analysis/edits.json` keeps what was corrected without rewriting the outlines, so the model's own result stays intact underneath. Besides swapped sides, numbers and joined parts it holds:
+
+| Field | Holds |
+| --- | --- |
+| `missingTeeth` | FDI positions marked as missing |
+| `separatedPairs` | Parts a person took apart; they are not joined again on opening |
+| `log` | One entry per change, oldest first, at most 1,000 |
+
+```json
+{ "at": "2026-12-01T09:30:00.000Z", "action": "join", "teeth": [14, 15], "to": 14, "auto": true }
+```
+
+`auto` marks what the viewer did by itself. An undo is an entry of its own (`"action": "undo"`, with the action taken back in `of`), so nothing disappears from the log. No name or account is recorded. The list of actions is `EDIT_ACTIONS` in `src/lib/case/caseEdits.ts`; unknown entries are dropped when a file is read. The full editor turns missing positions into chart findings and the log into revision records.
 
 ## Alignment and provenance
 

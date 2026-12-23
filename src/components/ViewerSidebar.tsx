@@ -29,6 +29,7 @@ import { PanelSection } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 import { Select } from './Select';
 import { StudyWorkflowPanel } from './StudyWorkflowPanel';
+import { overlayScroll } from './overlayScroll';
 
 interface ThresholdMaskPreset {
   id: string;
@@ -241,7 +242,7 @@ export function ViewerSidebar({
     spacing[2] > Math.max(spacing[0], spacing[1], 0.001) * 3;
 
   return (
-    <aside className="min-h-0 min-w-0 overflow-y-auto bg-slate-950">
+    <aside ref={overlayScroll} className="min-h-0 min-w-0 overflow-y-auto bg-slate-950">
       {top}
       {running.map((job) => (
         <div

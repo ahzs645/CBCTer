@@ -34,6 +34,7 @@ import {
   type PanoramicProjection,
   type PanoramicResult,
 } from '../lib/panoramic/types';
+import { overlayScroll } from '../components/overlayScroll';
 
 interface PanoramicPageProps {
   app: ViewerApp;
@@ -304,14 +305,14 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
 
       {/* The panorama comes first. Phones scroll the whole page; large screens
           keep the arch editor and settings side by side below it. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:overflow-hidden">
+      <div ref={overlayScroll} className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto bg-slate-800 lg:overflow-hidden">
         <section className="flex shrink-0 flex-col gap-1.5 bg-slate-950 p-3" aria-label={t('panoramic.output')}>
             {result ? null : (
               <p className="text-[11px] text-slate-400">
                 {t('panoramic.outputEmpty')}
               </p>
             )}
-            <div className="overflow-x-auto rounded bg-black">
+            <div ref={overlayScroll} className="overflow-x-auto rounded bg-black">
               <canvas
                 ref={outputRef}
                 data-testid="panorama-output"
@@ -356,7 +357,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
             />
           </div>
           <details
-            className="shrink-0 border-t border-slate-800 p-3 lg:w-72 lg:overflow-y-auto lg:border-l lg:border-t-0"
+            ref={overlayScroll} className="shrink-0 border-t border-slate-800 p-3 lg:w-72 lg:overflow-y-auto lg:border-l lg:border-t-0"
             open
           >
             <summary className="cursor-pointer pb-2 text-sm text-slate-200">
@@ -434,7 +435,7 @@ export default function PanoramicPage({ app }: PanoramicPageProps) {
         </section>
 
         {/* Controls + output */}
-        <aside className="flex w-full shrink-0 flex-col gap-3 bg-slate-950 p-3 lg:min-h-0 lg:w-[380px] lg:shrink lg:overflow-y-auto">
+        <aside ref={overlayScroll} className="flex w-full shrink-0 flex-col gap-3 bg-slate-950 p-3 lg:min-h-0 lg:w-[380px] lg:shrink lg:overflow-y-auto">
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" onClick={autoFit}>
               <Wand2 className="h-4 w-4" aria-hidden="true" />

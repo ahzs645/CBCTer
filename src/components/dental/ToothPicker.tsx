@@ -1,4 +1,4 @@
-import { Check, Download, X } from 'lucide-react';
+import { Check, Download, ListChecks, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import type { ToothInstance } from '../../lib/case/types';
@@ -10,6 +10,7 @@ import {
 } from '../../lib/case/toothSelection';
 import { PERMANENT_CHART_ROWS } from '../../lib/dental/toothChart';
 import { cn } from '../../utils/cn';
+import { Toggle } from '../Toggle';
 import { localToothLabel, localToothName } from './toothNames';
 
 export type ToothShowMode = 'all' | 'selected' | 'hide-teeth';
@@ -33,6 +34,10 @@ export function ToothArchGrid({
   swapSides = false,
   multi = false,
   touch: preferQuadrants = false,
+  missing = [],
+  activeEmpty = null,
+  onEmpty,
+  fullChart = false,
   onSelect,
 }: {
   teeth: ToothInstance[];
@@ -43,6 +48,14 @@ export function ToothArchGrid({
   /** Taps add to the selection instead of replacing it. */
   multi?: boolean;
   touch?: boolean;
+  /** Positions marked as missing, in the numbers shown. */
+  missing?: number[];
+  /** The chosen position without an outline. */
+  activeEmpty?: number | null;
+  /** Choosing a position without an outline (to mark it missing). */
+  onEmpty?: (fdi: number) => void;
+  /** Show both jaws while no tooth has a number yet. */
+  fullChart?: boolean;
   onSelect: (id: string, additive: boolean) => void;
 }) {
   const { t: tr } = useTranslation();
@@ -86,27 +99,65 @@ export function ToothArchGrid({
     } else extras.push(t);
   }
   // A jaw without a single numbered tooth is usually outside the scan.
-  const hasJaw = (numbers: number[]) => numbers.some((fdi) => byFdi.has(fdi));
-  const upper = hasJaw(PERMANENT_CHART_ROWS.upper);
-  const lower = hasJaw(PERMANENT_CHART_ROWS.lower);
+  const hasJaw = (numbers: number[]) => 
+    numbers.some((fdi) => byFdi.has(fdi) || missing.includes(fdi));
+  const blank = fullChart && !byFdi.size && !missing.length;
+  const upper = blank || hasJaw(PERMANENT_CHART_ROWS.upper);
+  const lower = blank || hasJaw(PERMANENT_CHART_ROWS.lower);
   const selected = new Set(selectedIds);
   const cell = (
     fdi: number | null,
     t: ToothInstance | undefined,
     label: string,
   ) => {
+    if (!t && fdi && onEmpty) {
+      const gone = missing.includes(fdi);
+      const text = tr(gone ? 'dental.picker.missing' : 'dental.picker.noOutline', {
+        fdi,
+        name: toothName(fdi),
+      });
+      return (
+        <button
+          key={`empty-${fdi}`}
+          type="button"
+          aria-pressed={activeEmpty === fdi}
+          aria-label={text}
+          title={text}
+          onClick={() => onEmpty(fdi)}
+          className={cn(
+            'relative flex w-full min-w-0 items-center justify-center rounded border border-dashed font-mono transition hover:border-slate-500 hover:text-slate-200',
+            size,
+            gone
+              ? 'border-slate-600 bg-slate-900 text-slate-400 line-through decoration-rose-400/80'
+              : 'border-slate-700 text-slate-500',
+            activeEmpty === fdi &&
+              'ring-2 ring-sky-400 ring-offset-1 ring-offset-slate-950',
+          )}
+        >
+          {fdi}
+        </button>
+      );
+    }
     if (!t)
       return (
         <span
           key={`empty-${fdi}`}
           title={
             fdi
-              ? tr('dental.picker.noOutline', { fdi, name: toothName(fdi) })
+              ? tr(
+                  missing.includes(fdi)
+                    ? 'dental.picker.missing'
+                    : 'dental.picker.noOutline',
+                  { fdi, name: toothName(fdi) },
+                )
               : undefined
           }
           className={cn(
             'flex min-w-0 items-center justify-center rounded border border-dashed border-slate-800 font-mono text-slate-600',
             size,
+            fdi &&
+              missing.includes(fdi) &&
+              'text-slate-400 line-through decoration-rose-400/80',
           )}
         >
           {fdi}
@@ -265,18 +316,14 @@ export function ToothGroupChips({
   const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5 [@media(pointer:coarse)]:gap-3">
-      <label
-        className="touch-target inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-slate-200"
+      <Toggle
+        label={t('dental.review.multi')}
         title={t('dental.review.multiTitle')}
-      >
-        <input
-          type="checkbox"
-          className="relative z-10 h-3.5 w-3.5 accent-sky-400"
-          checked={multi}
-          onChange={(event) => onMultiChange(event.target.checked)}
-        />
-        {t('dental.review.multi')}
-      </label>
+        icon={<ListChecks className="h-3.5 w-3.5" aria-hidden="true" />}
+        checked={multi}
+        onChange={onMultiChange}
+        className="shrink-0 text-[11px]"
+      />
       {/* Groups this scan has no teeth for are left out. */}
       <select
         className="touch-target ml-auto min-h-7 min-w-0 rounded border border-slate-700 bg-slate-900 px-1.5 text-[11px] text-slate-200 hover:border-sky-500/60 [@media(pointer:coarse)]:min-h-11"
@@ -421,14 +468,13 @@ export function ToothModelExportForm({
         </label>
       ) : null}
       {crownOnly ? (
-        <label className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-sky-400"
+        <div className="flex items-center gap-1.5">
+          <Toggle
+            label={t('dental.picker.archModel')}
             checked={archModel}
-            onChange={(e) => setArchModel(e.target.checked)}
+            onChange={setArchModel}
+            className="flex-1"
           />
-          <span className="flex-1">{t('dental.picker.archModel')}</span>
           {archModel ? (
             <select
               aria-label={t('dental.picker.baseHeight')}
@@ -443,20 +489,15 @@ export function ToothModelExportForm({
               ))}
             </select>
           ) : null}
-        </label>
+        </div>
       ) : null}
-      <label
-        className="flex min-h-8 items-center gap-2 [@media(pointer:coarse)]:min-h-11"
+      <Toggle
+        label={t('dental.picker.smaller')}
         title={t('dental.picker.smallerDetail')}
-      >
-        <input
-          type="checkbox"
-          className="h-4 w-4 accent-sky-400"
-          checked={smaller}
-          onChange={(e) => setSmaller(e.target.checked)}
-        />
-        <span className="flex-1">{t('dental.picker.smaller')}</span>
-      </label>
+        checked={smaller}
+        onChange={setSmaller}
+        className="w-full"
+      />
       {blocked && <p role="alert" className="text-amber-200">{blocked}</p>}
       <button
         type="button"

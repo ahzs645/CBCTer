@@ -1,3 +1,4 @@
+import { EDIT_LINK_KEYS } from '../lib/case/caseEdits';
 /**
  * Share links open a remote scan package directly:
  *   https://<site>/#url=<encoded package URL>&tooth=<FDI>
@@ -54,7 +55,7 @@ export function readShareLink(location: {
   if (!url || !/^https:\/\//i.test(url)) return null;
   const tooth = Number(params.get('tooth') ?? query.get('tooth'));
   const edits: Record<string, string> = {};
-  for (const key of ['swap', 'merge']) {
+  for (const key of EDIT_LINK_KEYS) {
     const value = params.get(key) ?? query.get(key);
     if (value) edits[key] = value;
   }

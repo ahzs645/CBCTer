@@ -49,6 +49,7 @@
     "lucide-react": "^1.16.0",
     "numcodecs": "0.3.2",
     "onnxruntime-web": "^1.26.0",
+    "overlayscrollbars": "^2.17.1",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-i18next": "^17.0.2",

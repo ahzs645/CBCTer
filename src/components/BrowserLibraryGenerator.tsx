@@ -11,6 +11,7 @@ import { Button } from './Button';
 import { Notice } from './Notice';
 import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
+import { overlayScroll } from './overlayScroll';
 
 interface BrowserLibraryGeneratorProps {
   app: ViewerApp;
@@ -100,7 +101,7 @@ export function BrowserLibraryGenerator({
     : 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-950">
+    <div ref={overlayScroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-950">
       <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-6 py-10">
         <div className="flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-slate-800 bg-slate-900">

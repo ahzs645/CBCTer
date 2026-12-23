@@ -1,4 +1,4 @@
-import { Download, LoaderCircle, Play, Square } from 'lucide-react';
+import { Download, Eye, EyeOff, LoaderCircle, Play, Square } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ViewerApp } from '../app/useViewerApp';
@@ -33,6 +33,8 @@ import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 import { Select } from './Select';
 import type { SurfaceGenerationQuality } from '../lib/surface';
+import { Toggle } from './Toggle';
+import { overlayScroll } from './overlayScroll';
 
 interface FullAnatomySegmentationProps {
   app: ViewerApp;
@@ -228,7 +230,7 @@ export function FullAnatomySegmentation({ app }: FullAnatomySegmentationProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-px overflow-hidden bg-slate-800 lg:flex-row">
-      <section className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
+      <section ref={overlayScroll} className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
         <label className="block space-y-1">
           <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
             {t('anatomy.model')}
@@ -290,11 +292,19 @@ export function FullAnatomySegmentation({ app }: FullAnatomySegmentationProps) {
                   key={stat.value}
                   className="flex items-center gap-2 rounded border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs"
                 >
-                  <input
-                    type="checkbox"
+                  <Toggle
+                    label={stat.name}
+                    iconOnly
+                    variant="quiet"
                     checked={visibility[stat.value] ?? true}
                     onChange={() => toggle(stat.value)}
-                    aria-label={stat.name}
+                    icon={
+                      (visibility[stat.value] ?? true) ? (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      )
+                    }
                   />
                   <span
                     className="h-3 w-3 shrink-0 rounded-sm"
@@ -373,7 +383,7 @@ export function FullAnatomySegmentation({ app }: FullAnatomySegmentationProps) {
             <summary className="cursor-pointer text-slate-300">
               {t('anatomy.runDetails')}
             </summary>
-            <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap font-mono">
+            <pre ref={overlayScroll} className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap font-mono">
               {logs.join('\n')}
             </pre>
           </details>

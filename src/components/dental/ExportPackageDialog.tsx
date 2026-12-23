@@ -1,4 +1,4 @@
-import { Check, FileArchive, LoaderCircle, X } from 'lucide-react';
+import { Check, FileArchive, LoaderCircle, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   fileCandidates,
@@ -16,6 +16,8 @@ import { cn } from '../../utils/cn';
 import { Button } from '../Button';
 import { Hint } from './PanelSection';
 import { useFocusTrap } from './useFocusTrap';
+import { Toggle } from '../Toggle';
+import { overlayScroll } from '../overlayScroll';
 
 export interface ScanExportOptions {
   /** Name of the file; also of the scan, unless several share the file. */
@@ -82,6 +84,7 @@ export function ExportPackageDialog({
 }: ExportPackageDialogProps) {
   const { t } = useTranslation();
   const dialogRef = useFocusTrap<HTMLElement>();
+  useEffect(() => overlayScroll(dialogRef.current), [dialogRef]);
   const [typedName, setTypedName] = useState<string | null>(null);
   const [scans, setScans] = useState(others);
   const [chosen, setChosen] = useState(() => new Set(others.map((o) => o.id)));
@@ -180,7 +183,7 @@ export function ExportPackageDialog({
   ) => (
     <label
       className={cn(
-        'flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 transition [@media(pointer:coarse)]:min-h-12',
+        'relative flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus [@media(pointer:coarse)]:min-h-12',
         contents === value
           ? 'border-sky-500/70 bg-sky-500/10'
           : 'border-slate-700 hover:bg-slate-800/60',
@@ -189,7 +192,7 @@ export function ExportPackageDialog({
       <input
         type="radio"
         name="package-resolution"
-        className="mt-1 accent-sky-400"
+        className="absolute inset-0 cursor-pointer opacity-0"
         checked={contents === value}
         onChange={() => setContents(value)}
       />
@@ -210,7 +213,7 @@ export function ExportPackageDialog({
   ) => (
     <label
       className={cn(
-        'flex min-h-9 cursor-pointer items-center gap-2 rounded border px-2.5 text-sm transition [@media(pointer:coarse)]:min-h-11',
+        'relative flex min-h-9 cursor-pointer items-center justify-center rounded border px-2.5 text-center text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus [@media(pointer:coarse)]:min-h-11',
         checked
           ? 'border-sky-500/70 bg-sky-500/10 text-slate-100'
           : 'border-slate-700 text-slate-300 hover:bg-slate-800/60',
@@ -219,7 +222,7 @@ export function ExportPackageDialog({
       <input
         type="radio"
         name={group}
-        className="accent-sky-400"
+        className="absolute inset-0 cursor-pointer opacity-0"
         checked={checked}
         onChange={onPick}
       />
@@ -310,28 +313,37 @@ export function ExportPackageDialog({
               </span>
             </p>
             {scans.map((scan) => (
-              <label
+              <button
                 key={scan.id}
-                className="flex min-h-9 cursor-pointer items-center gap-2 border-t border-slate-800 px-2.5 text-sm text-slate-100 [@media(pointer:coarse)]:min-h-11"
-              >
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 shrink-0 accent-sky-400"
-                  checked={chosen.has(scan.id)}
-                  onChange={(event) => {
-                    const on = event.currentTarget.checked;
+                type="button"
+                role="switch"
+                aria-checked={chosen.has(scan.id)}
+                aria-label={scan.name}
+                title={scan.name}
+                className={cn(
+                  'flex min-h-9 w-full items-center gap-2 border-t border-slate-800 px-2.5 text-left text-sm hover:bg-slate-800/60 [@media(pointer:coarse)]:min-h-11',
+                  chosen.has(scan.id) ? 'text-slate-100' : 'text-slate-400',
+                )}
+                onClick={() => {
+                    const on = !chosen.has(scan.id);
                     setChosen((ids) => {
                       const next = new Set(ids);
                       if (on) next.add(scan.id);
                       else next.delete(scan.id);
                       return next;
                     });
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate" title={scan.name}>
-                  {scan.name}
+                }}
+              >
+                {chosen.has(scan.id) ? (
+                  <Check className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{scan.name}</span>
+                <span className="shrink-0 text-[11px] text-slate-400">
+                  {chosen.has(scan.id) ? t('scanSet.included') : t('scanSet.leftOut')}
                 </span>
-              </label>
+              </button>
             ))}
             <select
               aria-label={t('scanSet.add')}
@@ -460,17 +472,12 @@ export function ExportPackageDialog({
         )}
 
         {classic ? (
-          <label className="mt-3 flex items-center gap-2 text-sm text-slate-300">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-sky-400"
-              checked={includePreview}
-              onChange={(event) =>
-                setIncludePreview(event.currentTarget.checked)
-              }
-            />
-            {t('dental.package.preview')}
-          </label>
+          <Toggle
+            className="mt-3"
+            label={t('dental.package.preview')}
+            checked={includePreview}
+            onChange={setIncludePreview}
+          />
         ) : null}
 
         <Hint

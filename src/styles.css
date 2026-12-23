@@ -62,3 +62,14 @@
     font: inherit;
   }
 }
+
+/* Scrollbars of ScrollArea: thin, over the content, fading when idle. */
+.os-scrollbar.cbcter-scroll {
+  --os-size: 9px;
+  --os-padding-perpendicular: 2px;
+  --os-padding-axis: 2px;
+  --os-handle-bg: rgb(148 163 184 / 0.45);
+  --os-handle-bg-hover: rgb(148 163 184 / 0.75);
+  --os-handle-bg-active: rgb(203 213 225 / 0.85);
+  --os-handle-interactive-area-offset: 4px;
+}

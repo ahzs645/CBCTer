@@ -23,6 +23,7 @@ import { cn } from '../../utils/cn';
 import { Button } from '../Button';
 import { FOCUS_RING } from '../Button.constants';
 import { useFocusTrap } from './useFocusTrap';
+import { overlayScroll } from '../overlayScroll';
 
 const rotate = (a: Vec3, b: Vec3, degrees: number): Vec3 => {
   const r = (degrees * Math.PI) / 180;
@@ -314,7 +315,7 @@ export function ToothFocusView(props: ToothFocusProps) {
         if (e.key === 'Escape') props.onClose();
       }}
     >
-      <div className="flex max-h-dvh w-full max-w-5xl flex-col overflow-y-auto border-slate-700 bg-slate-900 md:max-h-[92dvh] md:rounded-xl md:border">
+      <div ref={overlayScroll} className="flex max-h-dvh w-full max-w-5xl flex-col overflow-y-auto border-slate-700 bg-slate-900 md:max-h-[92dvh] md:rounded-xl md:border">
         <header className="flex items-center gap-2 border-b border-slate-800 px-3 py-2">
           <h2 className="flex-1 text-sm font-semibold">
             {props.name}

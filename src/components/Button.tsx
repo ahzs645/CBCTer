@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ElementType, ReactNode } from 'react';
+import type { ComponentPropsWithRef, ElementType, ReactNode } from 'react';
 import { cn } from '../utils/cn';
 import { COARSE_TARGET, FOCUS_RING } from './Button.constants';
 
@@ -61,7 +61,7 @@ type ButtonOwnProps = {
 
 export type ButtonProps<T extends ElementType = 'button'> = ButtonOwnProps & {
   as?: T;
-} & Omit<ComponentPropsWithoutRef<T>, keyof ButtonOwnProps | 'as'>;
+} & Omit<ComponentPropsWithRef<T>, keyof ButtonOwnProps | 'as'>;
 
 type ResolvedButtonProps = ButtonProps<ElementType>;
 
@@ -81,7 +81,10 @@ export function Button<T extends ElementType = 'button'>(
 
   const ariaPressed = props['aria-pressed'];
   const isPressed =
-    pressed ?? (ariaPressed === true || ariaPressed === 'true');
+    pressed ??
+    (ariaPressed === true ||
+      ariaPressed === 'true' ||
+      props['aria-checked'] === true);
 
   const classes = cn(
     'inline-flex items-center justify-center gap-1.5 rounded border transition [&_svg]:shrink-0 disabled:cursor-not-allowed disabled:opacity-50',

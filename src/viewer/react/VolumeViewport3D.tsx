@@ -1,5 +1,7 @@
 import {
   Camera,
+  Grid3x3,
+  Layers3,
   PanelBottomClose,
   PanelBottomOpen,
   PanelRightClose,
@@ -33,8 +35,11 @@ import type { PreparedVolumeFor3D, VolumeCursor } from '../../types';
 import type { CropBounds } from '../../domain/types';
 import { cn } from '../../utils/cn';
 import { Button } from '../../components/Button';
+import { Popover } from '../../components/Popover';
 import { RangeField } from '../../components/RangeField';
 import { Select } from '../../components/Select';
+import { Toggle } from '../../components/Toggle';
+import { ViewCube } from './ViewCube';
 import {
   defaultVolumeViewport3DLabels,
   type VolumeViewport3DLabels,
@@ -48,6 +53,12 @@ const VIEW_PRESETS: VolumeViewPreset[] = [
   'top',
   'bottom',
 ];
+
+const TOOLBAR =
+  'flex items-center gap-0.5 rounded-lg bg-slate-950/75 p-0.5 ring-1 ring-white/10';
+
+/** Fingers get no tooltips, so there the words are shown. */
+const TOUCH_TEXT = 'hidden [@media(pointer:coarse)]:inline';
 
 type Preset = 'natural' | 'glass' | 'skin' | 'surface' | 'xray' | 'densest';
 
@@ -129,7 +140,6 @@ export const VolumeViewport3D = memo(
     useState<'ok' | 'lost' | 'restored'>('ok');
   const [planesVisible, setPlanesVisible] = useState(false);
   const planesVisibleRef = useRef(planesVisible);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [preset, setPreset] = useState<Preset>('natural');
   const [colorTeeth, setColorTeeth] = useState(false);
   const teethRef = useRef(teeth);
@@ -342,6 +352,18 @@ export const VolumeViewport3D = memo(
     };
   }, [volume]);
 
+  const resetButton = (
+    <Button
+      variant="quiet"
+      size="icon"
+      aria-label={labels.resetView}
+      title={labels.resetView}
+      onClick={() => instanceRef.current?.resetView()}
+    >
+      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+    </Button>
+  );
+
   return (
     <div
       className={cn(
@@ -367,152 +389,163 @@ export const VolumeViewport3D = memo(
             Crop {cropBounds.min.join(',')} to {cropBounds.max.join(',')}
           </div>
         ) : null}
-        {/* One toolbar: it wraps in a narrow pane, `actions` stay top right. */}
-        <div className="absolute inset-x-1.5 top-1.5 flex items-start gap-1.5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 *:pointer-events-auto">
-          <div
-            className="flex items-center gap-0.5 rounded-lg bg-slate-950/70 p-0.5 ring-1 ring-white/10"
-            role="group"
-            aria-label={labels.viewFrom}
-          >
-            {VIEW_PRESETS.map((view) => (
-              <button
-                key={view}
-                type="button"
-                onClick={() => instanceRef.current?.setView(view)}
-                className="touch-target rounded px-1.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-800"
-              >
-                {labels.views[view]}
-              </button>
-            ))}
-            <button
-              type="button"
-              aria-label={labels.resetView}
-              title={labels.resetView}
-              onClick={() => instanceRef.current?.resetView()}
-              className="touch-target rounded px-1.5 py-1 text-slate-300 transition hover:bg-slate-800"
+        {/* One row of icons that never wraps or shifts; panels float below. */}
+        <div className="@container absolute inset-x-1.5 top-1.5">
+          <div className="flex items-start gap-1.5 *:pointer-events-auto">
+            <div
+              className={cn(TOOLBAR, 'hidden @[25rem]:flex')}
+              role="group"
+              aria-label={labels.viewFrom}
             >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="overlay"
-              size="sm"
-              aria-label={labels.adjust}
-              title={labels.adjust}
-              aria-expanded={panelOpen}
-              onClick={() => setPanelOpen((open) => !open)}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-            <Select
-              size="sm"
-              aria-label={labels.render}
-              value={preset}
-              onChange={applyPreset}
-              options={(Object.keys(RENDER_PRESETS) as Preset[]).map(
-                (value) => ({ value, label: labels.presets[value] }),
-              )}
-            />
-            {onWantTeeth ? (
-              <Button
-                variant="overlay"
-                size="sm"
-                aria-pressed={colorTeeth}
-                className={cn(
-                  'whitespace-nowrap',
-                  colorTeeth && 'text-sky-200 ring-1 ring-sky-400',
-                )}
-                onClick={toggleTeeth}
+              {VIEW_PRESETS.map((view) => (
+                <Button
+                  key={view}
+                  variant="quiet"
+                  size="icon"
+                  aria-label={labels.views[view]}
+                  title={`${labels.viewFrom}: ${labels.views[view]}`}
+                  onClick={() => instanceRef.current?.setView(view)}
+                  className="text-slate-200"
+                >
+                  <ViewCube face={view} />
+                </Button>
+              ))}
+              {resetButton}
+            </div>
+            <div className={cn(TOOLBAR, '@[25rem]:hidden')}>
+              <Popover
+                label={labels.viewFrom}
+                icon={<ViewCube face="front" />}
+                panelClassName="grid w-56 grid-cols-2 gap-1.5"
               >
-                <Smile className="h-3.5 w-3.5" aria-hidden="true" />
-                {labels.colorTeeth}
-              </Button>
-            ) : null}
-          </div>
-          {panelOpen ? (
-            <div className="w-56 space-y-2.5 rounded-lg bg-slate-950/85 p-2.5 ring-1 ring-white/10">
-              <RangeField
-                label={labels.threshold}
-                min={2}
-                max={98}
-                value={Math.round(threshold * 100)}
-                onChange={(value) => {
-                  setThreshold(value / 100);
-                  applyRender({ threshold: value / 100 });
-                }}
-              />
-              <RangeField
-                label={labels.opacity}
-                min={5}
-                max={100}
-                value={Math.round(opacity * 100)}
-                onChange={(value) => {
-                  setOpacity(value / 100);
-                  applyRender({ opacity: value / 100 });
-                }}
-              />
-              {RENDER_PRESETS[preset].renderStyle === 'lit' ? null : (
-              <label className="block">
-                <span className="mb-1 block text-xs text-slate-400">
-                  {labels.colormap}
-                </span>
+                {VIEW_PRESETS.map((view) => (
+                  <Button
+                    key={view}
+                    size="sm"
+                    className="justify-start"
+                    onClick={() => instanceRef.current?.setView(view)}
+                  >
+                    <ViewCube face={view} />
+                    {labels.views[view]}
+                  </Button>
+                ))}
+              </Popover>
+              {resetButton}
+            </div>
+            <div className={TOOLBAR}>
+              <Popover
+                label={labels.adjust}
+                icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+                panelClassName="w-60 space-y-2.5"
+              >
+                <div
+                  className="grid grid-cols-2 gap-1"
+                  role="group"
+                  aria-label={labels.render}
+                >
+                  {(Object.keys(RENDER_PRESETS) as Preset[]).map((value) => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      pressed={preset === value}
+                      className="px-1.5 text-[11px]"
+                      onClick={() => applyPreset(value)}
+                    >
+                      {labels.presets[value]}
+                    </Button>
+                  ))}
+                </div>
+                <RangeField
+                  label={labels.threshold}
+                  min={2}
+                  max={98}
+                  value={Math.round(threshold * 100)}
+                  onChange={(value) => {
+                    setThreshold(value / 100);
+                    applyRender({ threshold: value / 100 });
+                  }}
+                />
+                <RangeField
+                  label={labels.opacity}
+                  min={5}
+                  max={100}
+                  value={Math.round(opacity * 100)}
+                  onChange={(value) => {
+                    setOpacity(value / 100);
+                    applyRender({ opacity: value / 100 });
+                  }}
+                />
+                {/* Always there, so the panel keeps its height. */}
                 <Select
                   size="sm"
                   block
+                  aria-label={labels.colormap}
+                  disabled={RENDER_PRESETS[preset].renderStyle === 'lit'}
                   value={colormap}
                   onChange={(value) => {
                     const next = value as VolumeColormap;
                     setColormap(next);
                     applyRender({ colormap: next });
                   }}
-                  options={[
-                    { value: 'grayscale', label: labels.colormaps.grayscale },
-                    { value: 'bone', label: labels.colormaps.bone },
-                    { value: 'hot', label: labels.colormaps.hot },
-                    { value: 'viridis', label: labels.colormaps.viridis },
-                  ]}
+                  options={(
+                    Object.keys(labels.colormaps) as VolumeColormap[]
+                  ).map((value) => ({
+                    value,
+                    label: `${labels.colormap}: ${labels.colormaps[value]}`,
+                  }))}
                 />
-              </label>
-              )}
-              {(
-                [
-                  [planesVisible, setPlanesVisible, labels.planes],
-                  [gridVisible, setGridVisible, labels.grid],
-                ] as const
-              ).map(([on, set, label]) => (
-                <label
-                  key={label}
-                  className="flex min-h-7 touch-target items-center gap-2 text-xs text-slate-300"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-sky-400"
-                    checked={on}
-                    onChange={(event) => set(event.target.checked)}
-                  />
-                  {label}
-                </label>
-              ))}
-              <div className="grid gap-1.5">
-                <Button variant="overlay" size="sm" onClick={downloadSnapshot}>
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  {labels.snapshot}
-                </Button>
-                <Button
-                  variant="overlay"
-                  size="sm"
-                  onClick={() => objInputRef.current?.click()}
-                >
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  {labels.importObj}
-                </Button>
-              </div>
+                <div className="grid grid-cols-3 gap-1 [@media(pointer:coarse)]:grid-cols-1">
+                  <Toggle
+                    label={labels.planes}
+                    checked={planesVisible}
+                    onChange={setPlanesVisible}
+                    title={labels.planes}
+                  >
+                    <Layers3 className="h-4 w-4" aria-hidden="true" />
+                    <span className={TOUCH_TEXT}>{labels.planes}</span>
+                  </Toggle>
+                  <Toggle
+                    label={labels.grid}
+                    checked={gridVisible}
+                    onChange={setGridVisible}
+                    title={labels.grid}
+                  >
+                    <Grid3x3 className="h-4 w-4" aria-hidden="true" />
+                    <span className={TOUCH_TEXT}>{labels.grid}</span>
+                  </Toggle>
+                  <Button
+                    size="sm"
+                    aria-label={labels.importObj}
+                    title={labels.importObj}
+                    onClick={() => objInputRef.current?.click()}
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    <span className={TOUCH_TEXT}>{labels.importObj}</span>
+                  </Button>
+                </div>
+              </Popover>
+              {onWantTeeth ? (
+                <Toggle
+                  iconOnly
+                  variant="quiet"
+                  label={labels.colorTeeth}
+                  checked={colorTeeth}
+                  onChange={toggleTeeth}
+                  icon={<Smile className="h-4 w-4" aria-hidden="true" />}
+                />
+              ) : null}
+              <Button
+                variant="quiet"
+                size="icon"
+                aria-label={labels.snapshot}
+                title={labels.snapshot}
+                onClick={downloadSnapshot}
+              >
+                <Camera className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
-          ) : null}
-        </div>
-        {actions}
+            <div className="ml-auto flex">{actions}</div>
+          </div>
         </div>
         {notice ? (
           <div

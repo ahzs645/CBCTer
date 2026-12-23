@@ -18,6 +18,7 @@ import {
 } from '../components/dental/ExportPackageDialog';
 import { RoundedNote, ScanSwitcher } from '../components/dental/ScanSwitcher';
 import {
+  Bone,
   Box,
   ChevronLeft,
   ChevronRight,
@@ -97,6 +98,9 @@ import {
   saveCaseEdits,
   type AddedTooth,
   type CaseEdits,
+  MAX_LOG,
+  type EditAction,
+  type EditEntry,
 } from '../lib/case/caseEdits';
 import { decodeMask, encodeMask } from '../lib/dental/growTooth';
 import { AddToothPanel } from '../components/dental/AddToothPanel';
@@ -137,7 +141,7 @@ import { buildDentalReportHtml } from '../lib/dental/report';
 import { downloadText } from '../lib/dental/snapshot';
 import { CanalPanel, type CanalSide } from '../components/dental/CanalPanel';
 import { LayerList } from '../components/dental/LayerList';
-import { localToothLabel } from '../components/dental/toothNames';
+import { localToothLabel, localToothName } from '../components/dental/toothNames';
 import {
   LinkedScansView,
   type LinkedScans,
@@ -197,6 +201,22 @@ import {
   renderPreviewPlane,
 } from '../viewer/progressiveSlices';
 import type { SliceMeasurementShape } from '../viewer/react/MeasurementOverlay';
+import { overlayScroll } from '../components/overlayScroll';
+import { Toggle } from '../components/Toggle';
+import {
+  EditLog,
+  EmptyPositionControls,
+  ToothNumberControls,
+  type ToothEditing,
+} from '../components/dental/ToothEditor';
+import {
+  chartMissing,
+  hasPair,
+  joinedIds,
+  pairsToJoin,
+  renumberTooth,
+  withoutPair,
+} from '../lib/case/toothCorrections';
 
 // The 3D library is large; load it when the model is first opened.
 const TeethModelView = lazy(
@@ -368,7 +388,7 @@ export default function ProgressiveViewerPage({
   );
   // Taken over from another scan of the same mouth (see compareWith).
   const [toothNumbers, setToothNumbers] = useState<Record<string, number>>(
-    savedEdits?.toothNumbers ?? {},
+    linkEdits?.toothNumbers ?? savedEdits?.toothNumbers ?? {},
   );
   const [mirroredScan, setMirroredScan] = useState(
     savedEdits?.mirroredScan ?? false,
@@ -400,6 +420,15 @@ export default function ProgressiveViewerPage({
   const [mergedPairs, setMergedPairs] = useState<Array<[string, string]>>(
     () => linkEdits?.mergedPairs ?? savedEdits?.mergedPairs ?? [],
   );
+  const [separatedPairs, setSeparatedPairs] = useState<Array<[string, string]>>(
+    () => linkEdits?.separatedPairs ?? savedEdits?.separatedPairs ?? [],
+  );
+  /** Missing positions, numbered as stored (before any side swap). */
+  const [chartGaps] = useState(() => chartMissing(caseState));
+  const [missingTeeth, setMissingTeeth] = useState<number[]>(
+    () => linkEdits?.missingTeeth ?? savedEdits?.missingTeeth ?? chartGaps,
+  );
+  const [editLog, setEditLog] = useState<EditEntry[]>(savedEdits?.log ?? []);
   const teeth = useMemo(
     () => mergeTeethView(rawTeeth, mergedPairs),
     [rawTeeth, mergedPairs],
@@ -552,8 +581,13 @@ export default function ProgressiveViewerPage({
       if (!linkEdits) {
         if (saved.swapSides) setSwapSides(true);
         if (saved.mergedPairs?.length) setMergedPairs(saved.mergedPairs);
+        if (saved.separatedPairs?.length) setSeparatedPairs(saved.separatedPairs);
       }
-      if (saved.toothNumbers) setToothNumbers(saved.toothNumbers);
+      if (saved.toothNumbers && !linkEdits?.toothNumbers)
+        setToothNumbers(saved.toothNumbers);
+      if (saved.missingTeeth && !linkEdits?.missingTeeth)
+        setMissingTeeth(saved.missingTeeth);
+      if (saved.log?.length) setEditLog(saved.log);
       if (saved.mirroredScan) setMirroredScan(true);
       if (saved.addedTeeth?.length) setAddedTeeth(saved.addedTeeth);
       if (saved.hiddenTeeth)
@@ -566,39 +600,106 @@ export default function ProgressiveViewerPage({
       live = false;
     };
   }, [editsKey, originalKey, linkEdits, savedLibrary, savedEdits]);
+  /** Every correction, as saved, exported and handed to the full editor. */
+  const caseEdits = useMemo<CaseEdits>(
+    () => ({
+      swapSides,
+      mirroredScan,
+      toothNumbers,
+      mergedPairs,
+      separatedPairs,
+      ...(missingTeeth === chartGaps ? {} : { missingTeeth }),
+      log: editLog,
+      addedTeeth,
+      hiddenTeeth: [...hiddenTeeth],
+      toothColors,
+      outlineOpacity,
+    }),
+    [
+      swapSides,
+      mirroredScan,
+      toothNumbers,
+      mergedPairs,
+      separatedPairs,
+      missingTeeth,
+      chartGaps,
+      editLog,
+      addedTeeth,
+      hiddenTeeth,
+      toothColors,
+      outlineOpacity,
+    ],
+  );
+  /** Earlier states of this session, for "Undo last change". */
+  const [past, setPast] = useState<Array<{ of: EditAction; edits: CaseEdits }>>([]);
+  const record = (entry: Omit<EditEntry, 'at'>) =>
+    setEditLog((current) =>
+      [...current, { at: new Date().toISOString(), ...entry }].slice(-MAX_LOG),
+    );
+  /** Note a correction in the action log; the caller then makes it. */
+  const note = (entry: Omit<EditEntry, 'at'>) => {
+    setPast((current) =>
+      [...current, { of: entry.action, edits: caseEdits }].slice(-50),
+    );
+    record(entry);
+  };
+  const undoEdit = () => {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setPast(past.slice(0, -1));
+    setSwapSides(last.edits.swapSides ?? false);
+    setMirroredScan(last.edits.mirroredScan ?? false);
+    setToothNumbers(last.edits.toothNumbers ?? {});
+    setMergedPairs(last.edits.mergedPairs ?? []);
+    setSeparatedPairs(last.edits.separatedPairs ?? []);
+    setMissingTeeth(last.edits.missingTeeth ?? chartGaps);
+    setAddedTeeth(last.edits.addedTeeth ?? []);
+    record({ action: 'undo', of: last.of });
+  };
+  useEffect(() => {
+    // Pieces of one tooth are put together as soon as they are found, unless
+    // someone took them apart or checked them.
+    if (!editsReady) return;
+    const pairs = pairsToJoin(splits, mergedPairs, separatedPairs);
+    if (!pairs.length) return;
+    const at = new Date().toISOString();
+    const show = (fdi: number | null) => (swapSides ? mirrorFdi(fdi) : fdi);
+    queueMicrotask(() => {
+      setMergedPairs((current) => [
+        ...current,
+        ...pairs
+          .map(({ a, b }): [string, string] => [a.id, b.id])
+          .filter((pair) => !hasPair(current, pair)),
+      ]);
+      setEditLog((current) =>
+        [
+          ...current,
+          ...pairs.map(({ a, b }): EditEntry => {
+            const whole = (a.fdi ?? 99) <= (b.fdi ?? 99) ? a : b;
+            return {
+              at,
+              action: 'join',
+              teeth: [show(a.fdi), show(b.fdi)],
+              ...(whole.fdi ? { to: show(whole.fdi)! } : {}),
+              auto: true,
+            };
+          }),
+        ].slice(-MAX_LOG),
+      );
+    });
+  }, [editsReady, splits, mergedPairs, separatedPairs, swapSides]);
   useEffect(() => {
     // A saved version is immutable. Only files opened outside the library
     // get an automatic draft, so it cannot leak into a previous version.
     if (!editsReady || savedLibrary) return;
     const timer = window.setTimeout(() => {
-      saveCaseEdits(editsKey, {
-        swapSides,
-        mirroredScan,
-        toothNumbers,
-        mergedPairs,
-        addedTeeth,
-        hiddenTeeth: [...hiddenTeeth],
-        toothColors,
-        outlineOpacity,
-      }).then(
+      saveCaseEdits(editsKey, caseEdits).then(
         () => setEditsFailed(false),
         () => setEditsFailed(true),
       );
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [
-    editsReady,
-    savedLibrary,
-    editsKey,
-    swapSides,
-    mirroredScan,
-    toothNumbers,
-    mergedPairs,
-    addedTeeth,
-    hiddenTeeth,
-    toothColors,
-    outlineOpacity,
-  ]);
+  }, [editsReady, savedLibrary, editsKey, caseEdits]);
   const [isoResult, setIsoResult] = useState<{
     key: string;
     volume: PreparedVolumeFor3D | null;
@@ -606,7 +707,7 @@ export default function ProgressiveViewerPage({
   } | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
-  const shownFdi = (tooth: ToothInstance) =>
+  const shownFdi = (tooth: Pick<ToothInstance, 'fdi'>) =>
     swapSides ? mirrorFdi(tooth.fdi) : tooth.fdi;
   const nameOf = (tooth: ToothInstance) =>
     localToothLabel(t, { ...tooth, fdi: shownFdi(tooth) }, teeth.indexOf(tooth));
@@ -1064,7 +1165,7 @@ export default function ProgressiveViewerPage({
         showSurroundingBone: bone,
         caseView: { cursor: [cursor.x, cursor.y, cursor.z], axis, windowLevel: wl, zoom, invert },
         measurements: [...caseState.measurements, ...measurements.map(m => m.record)],
-      }, { swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth], toothColors, outlineOpacity }];
+      }, caseEdits];
   const saveVersion = async () => {
     if (!editsReady || savingVersion) return;
     setSavingVersion(true);
@@ -1269,10 +1370,7 @@ export default function ProgressiveViewerPage({
           showMode,
           bone,
           invert,
-          edits: {
-            swapSides, mirroredScan, toothNumbers, mergedPairs, addedTeeth, hiddenTeeth: [...hiddenTeeth],
-            toothColors, outlineOpacity,
-          },
+          edits: caseEdits,
         },
       );
       session.setPreferredInstance(focusId ?? '');
@@ -1414,7 +1512,7 @@ export default function ProgressiveViewerPage({
     ? buildShareLink(window.location.href, {
         url: app.sourceUrl,
         ...(focus && shownFdi(focus) ? { tooth: shownFdi(focus)! } : {}),
-        edits: editsToLinkParams({ swapSides, mergedPairs }),
+        edits: editsToLinkParams(caseEdits),
       })
     : null;
   const copyShareLink = async () => {
@@ -1747,7 +1845,9 @@ export default function ProgressiveViewerPage({
     void seed;
     void level;
     void leaked;
+    note({ action: 'add', teeth: [shownFdi(tooth)] });
     setAddedTeeth((current) => [...current, tooth]);
+    setMissingTeeth((current) => current.filter((fdi) => fdi !== tooth.fdi));
     setDraftTooth(null);
     setSelectedIds([tooth.id]);
     setFocusId(tooth.id);
@@ -1767,6 +1867,120 @@ export default function ProgressiveViewerPage({
       .map((n) => q * 10 + n)
       .filter((fdi) => !presentNumbers.has(fdi)),
   );
+  const [emptyPosition, setEmptyPosition] = useState<number | null>(null);
+  /** A number as shown, back to how it is stored. */
+  const storedFdi = (fdi: number) => (swapSides ? mirrorFdi(fdi)! : fdi);
+  const splitOf = (id: string) =>
+    splits.find(
+      ({ a, b }) =>
+        (a.id === id || b.id === id) && !hasPair(mergedPairs, [a.id, b.id]),
+    );
+  const joinParts = (pairs: typeof splits) => {
+    note({
+      action: 'join',
+      teeth: pairs.flatMap(({ a, b }) => [shownFdi(a), shownFdi(b)]),
+      ...(pairs.length === 1
+        ? { to: shownFdi((pairs[0].a.fdi ?? 99) <= (pairs[0].b.fdi ?? 99) ? pairs[0].a : pairs[0].b) ?? undefined }
+        : {}),
+    });
+    const ids = pairs.map(({ a, b }): [string, string] => [a.id, b.id]);
+    setMergedPairs((current) => [...current, ...ids]);
+    setSeparatedPairs((current) =>
+      ids.reduce((left, pair) => withoutPair(left, pair), current),
+    );
+  };
+  const editing: ToothEditing = {
+    missing: missingTeeth.map((fdi) => (swapSides ? mirrorFdi(fdi)! : fdi)),
+    isJoined: (id) => mergedPairs.some((pair) => pair.includes(id)),
+    otherHalf: (id) => {
+      const split = splitOf(id);
+      return split ? (split.a.id === id ? split.b.id : split.a.id) : null;
+    },
+    onNumber: (id, fdi) => {
+      const from = teeth.find((tooth) => tooth.id === id);
+      if (!from) return;
+      const { edits, exchanged } = renumberTooth(
+        teeth,
+        { toothNumbers, mergedPairs, addedTeeth },
+        id,
+        storedFdi(fdi),
+      );
+      note(
+        exchanged
+          ? { action: 'exchange', teeth: [shownFdi(from), fdi] }
+          : { action: 'number', teeth: [shownFdi(from)], to: fdi },
+      );
+      setToothNumbers(edits.toothNumbers);
+      setMergedPairs(edits.mergedPairs);
+      setAddedTeeth(edits.addedTeeth);
+      setMissingTeeth((current) =>
+        current.filter((item) => item !== storedFdi(fdi)),
+      );
+    },
+    onNumberMany: (numbers) => {
+      const stored = Object.fromEntries(
+        Object.entries(numbers).flatMap(([id, fdi]) =>
+          joinedIds(id, mergedPairs).map((part) => [part, storedFdi(fdi)]),
+        ),
+      );
+      note({ action: 'sequence', teeth: Object.values(numbers).sort((a, b) => a - b) });
+      setToothNumbers((current) => ({ ...current, ...stored }));
+      setAddedTeeth((current) =>
+        current.map((tooth) =>
+          stored[tooth.id] ? { ...tooth, fdi: stored[tooth.id] } : tooth,
+        ),
+      );
+    },
+    onJoin: (id) => {
+      const split = splitOf(id);
+      if (split) joinParts([split]);
+    },
+    onSeparate: (id) => {
+      const tooth = teeth.find((item) => item.id === id);
+      const parts = joinedIds(id, mergedPairs);
+      const apart = mergedPairs.filter(([a, b]) => parts.includes(a) || parts.includes(b));
+      note({ action: 'separate', teeth: [tooth ? shownFdi(tooth) : null] });
+      setMergedPairs((current) =>
+        apart.reduce((left, pair) => withoutPair(left, pair), current),
+      );
+      setSeparatedPairs((current) => [...current, ...apart]);
+      // Numbers given to the whole tooth would now be on every part.
+      setToothNumbers((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(
+            ([part]) => part === id || !parts.includes(part),
+          ),
+        ),
+      );
+    },
+    onMissing: (fdi, missing) => {
+      note({ action: missing ? 'missing' : 'present', teeth: [fdi] });
+      setMissingTeeth((current) =>
+        missing
+          ? [...new Set([...current, storedFdi(fdi)])].sort((a, b) => a - b)
+          : current.filter((item) => item !== storedFdi(fdi)),
+      );
+    },
+    onOutline: (fdi) => {
+      setWideView(null);
+      setSheet(null);
+      setMobile3D(false);
+      setCanalPick(null);
+      setAddStatus('');
+      setTool('crosshair');
+      setAddPick(fdi);
+    },
+    onSwapSides:
+      mirrored && !swapSides
+        ? () => {
+            note({ action: 'swapSides' });
+            setSwapSides(true);
+          }
+        : undefined,
+    log: editLog,
+    canUndo: past.length > 0,
+    onUndo: undoEdit,
+  };
   const addToothSection = () =>
     section(
     t('dental.addTooth.title'),
@@ -1813,6 +2027,8 @@ export default function ProgressiveViewerPage({
       }}
       onDiscard={() => setDraftTooth(null)}
       onRemove={(id) => {
+        const gone = addedTeeth.find((tooth) => tooth.id === id);
+        note({ action: 'remove', teeth: [gone ? shownFdi(gone) : null] });
         setAddedTeeth((current) => current.filter((tooth) => tooth.id !== id));
         setSelectedIds((current) => current.filter((item) => item !== id));
       }}
@@ -2127,6 +2343,12 @@ export default function ProgressiveViewerPage({
   };
   const takeNumbers = () => {
     if (!offer) return;
+    const numbers = Object.values(offer.numbers);
+    note(
+      numbers.length
+        ? { action: 'copyNumbers', teeth: numbers }
+        : { action: 'mirror' },
+    );
     setToothNumbers((current) => ({
       ...current,
       ...Object.fromEntries(
@@ -2279,7 +2501,15 @@ export default function ProgressiveViewerPage({
         ].join('; '),
         note: t('dental.teethPanel.reportNote'),
         bookmarked: false,
-      })),
+      })).concat(
+        editing.missing.map((fdi) => ({
+          fdi,
+          tooth: localToothName(t, fdi),
+          conditions: t('dental.edit.missing'),
+          note: '',
+          bookmarked: false,
+        })),
+      ),
       caseNotes: caseState.caseNotes ?? '',
       disclaimer: t('dental.report.disclaimer'),
       shareUrl: shareLink ?? undefined,
@@ -2543,53 +2773,16 @@ export default function ProgressiveViewerPage({
     </PanelSection>
   );
 
-  // Fixes the numbering needs: one line each, details one tap away.
-  const unmergedSplits = splits.filter(
+  // Fixes the numbering needs: one line each, details one tap away. Cut teeth
+  // are joined on opening, so only those someone checked before are left.
+  const openSplits = splits.filter(
     ({ a, b }) =>
-      !mergedPairs.some(
-        ([x, y]) => (x === a.id && y === b.id) || (x === b.id && y === a.id),
-      ),
-  );
-  const splitPairs = (
-    <ul className="mt-1 space-y-1 [@media(pointer:coarse)]:space-y-3">
-      {splits.map(({ a, b }) => {
-        const joined = !unmergedSplits.some(
-          (pair) => pair.a === a && pair.b === b,
-        );
-        return (
-          <li key={`${a.id}-${b.id}`}>
-            <label className="flex min-h-6 touch-target items-center gap-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-sky-400"
-                checked={joined}
-                onChange={() =>
-                  setMergedPairs((current) =>
-                    joined
-                      ? current.filter(
-                          ([x, y]) =>
-                            !(
-                              (x === a.id && y === b.id) ||
-                              (x === b.id && y === a.id)
-                            ),
-                        )
-                      : [...current, [a.id, b.id]],
-                  )
-                }
-              />
-              {t('dental.teethPanel.splitPairShort', {
-                a: shownFdi(a) ?? '?',
-                b: shownFdi(b) ?? '?',
-              })}
-            </label>
-          </li>
-        );
-      })}
-    </ul>
+      !hasPair(mergedPairs, [a.id, b.id]) &&
+      !hasPair(separatedPairs, [a.id, b.id]),
   );
   const teethNotices = (
     <>
-      {mirrored && !swapSides ? (
+      {editing.onSwapSides ? (
         <PanelNotice
           alert
           more={t('dental.teethPanel.mirrored')}
@@ -2598,7 +2791,7 @@ export default function ProgressiveViewerPage({
               variant="secondary"
               size="xs"
               aria-label={t('dental.review.swap')}
-              onClick={() => setSwapSides(true)}
+              onClick={editing.onSwapSides}
             >
               {t('dental.teethPanel.swapShort')}
             </Button>
@@ -2612,7 +2805,10 @@ export default function ProgressiveViewerPage({
           <Button
             variant="secondary"
             size="xs"
-            onClick={() => setSwapSides(false)}
+            onClick={() => {
+              note({ action: 'unswapSides' });
+              setSwapSides(false);
+            }}
           >
             {t('dental.teethPanel.undo')}
           </Button>
@@ -2624,47 +2820,30 @@ export default function ProgressiveViewerPage({
           <Button
             variant="secondary"
             size="xs"
-            onClick={() => setMirroredScan(false)}
+            onClick={() => {
+              note({ action: 'unmirror' });
+              setMirroredScan(false);
+            }}
           >
             {t('dental.teethPanel.undo')}
           </Button>
         </p>
       ) : null}
-      {unmergedSplits.length ? (
+      {openSplits.length ? (
         <PanelNotice
-          more={
-            <>
-              {t('dental.teethPanel.splitsDetail')}
-              {splits.length > 1 ? splitPairs : null}
-            </>
-          }
+          more={t('dental.teethPanel.splitsDetail')}
           action={
             <Button
               variant="secondary"
               size="xs"
-              onClick={() =>
-                setMergedPairs(splits.map(({ a, b }) => [a.id, b.id]))
-              }
+              onClick={() => joinParts(openSplits)}
             >
               {t('dental.teethPanel.join')}
             </Button>
           }
         >
-          {t('dental.teethPanel.splitsShort', {
-            count: unmergedSplits.length,
-          })}
+          {t('dental.teethPanel.splitsShort', { count: openSplits.length })}
         </PanelNotice>
-      ) : splits.length ? (
-        <p className="text-xs text-slate-300">
-          {t('dental.teethPanel.joined', { count: splits.length })}{' '}
-          <Button
-            variant="secondary"
-            size="xs"
-            onClick={() => setMergedPairs([])}
-          >
-            {t('dental.teethPanel.undo')}
-          </Button>
-        </p>
       ) : null}
     </>
   );
@@ -2728,10 +2907,22 @@ export default function ProgressiveViewerPage({
             swapSides={swapSides}
             multi={multi}
             touch={compact}
-            onSelect={(id, additive) => selectTooth(id, additive)}
+            missing={editing.missing}
+            activeEmpty={emptyPosition}
+            onEmpty={(fdi) =>
+              setEmptyPosition((current) => (current === fdi ? null : fdi))
+            }
+            onSelect={(id, additive) => {
+              setEmptyPosition(null);
+              selectTooth(id, additive);
+            }}
           />
-          {focus ? (
-            <div className="flex items-center gap-2">
+          {emptyPosition ? (
+            <div className="flex h-8 items-center gap-1.5">
+              <EmptyPositionControls fdi={emptyPosition} editing={editing} />
+            </div>
+          ) : focus ? (
+            <div className="flex h-8 items-center gap-1.5">
               <button
                 type="button"
                 aria-label={t('dental.review.previous')}
@@ -2741,7 +2932,8 @@ export default function ProgressiveViewerPage({
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
               <span
-                className="min-w-0 truncate text-sm text-slate-100"
+                className="min-w-0 flex-1 truncate text-sm text-slate-100"
+                title={nameOf(focus)}
                 aria-live="polite"
               >
                 {selectedTeeth.length > 1
@@ -2760,19 +2952,30 @@ export default function ProgressiveViewerPage({
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
-              <button
-                type="button"
+              {selectedTeeth.length > 1 ? null : (
+                <ToothNumberControls
+                  tooth={{ id: focus.id, shownFdi: shownFdi(focus) }}
+                  used={presentNumbers}
+                  editing={editing}
+                />
+              )}
+              <Button
+                variant="primary"
+                size="icon"
                 aria-label={t('dental.teethPanel.focusOn', {
                   name: nameOf(focus),
                 })}
+                title={t('dental.teethPanel.lookCloser')}
                 onClick={() => setFocusTooth(focus)}
-                className="ml-auto inline-flex min-h-8 touch-target shrink-0 items-center gap-1.5 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 text-xs text-sky-50 hover:bg-sky-500/25"
               >
-                <Focus className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('dental.teethPanel.lookCloser')}
-              </button>
+                <Focus className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
-          ) : null}
+          ) : (
+            <p className="flex h-8 items-center text-xs text-slate-400">
+              {t('dental.edit.choose')}
+            </p>
+          )}
           {teethNotices}
           <ToothGroupChips
             multi={multi}
@@ -2785,25 +2988,34 @@ export default function ProgressiveViewerPage({
             }
             onPick={pickGroup}
           />
-          <ToothShowControl
-            mode={showMode}
-            hasSelection={selectedIds.length > 0}
-            onChange={setShowMode}
-          />
-          {showMode === 'selected' ? (
-            <label className="flex min-h-8 items-center gap-2 text-xs text-slate-300 [@media(pointer:coarse)]:min-h-11">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-sky-400"
-                checked={bone}
-                onChange={(e) => setBone(e.target.checked)}
-              />
-              {t('dental.review.showBone')}
-            </label>
-          ) : null}
+          <div className="flex items-center gap-1.5 *:first:flex-1">
+            <ToothShowControl
+              mode={showMode}
+              hasSelection={selectedIds.length > 0}
+              onChange={setShowMode}
+            />
+            <Toggle
+              iconOnly
+              label={t('dental.review.showBone')}
+              disabled={showMode !== 'selected'}
+              checked={bone}
+              onChange={setBone}
+              icon={<Bone className="h-4 w-4" aria-hidden="true" />}
+              className="h-9 w-9"
+            />
+          </div>
         </>,
         undefined,
         t('dental.teethPanel.teethInfo'),
+      )}
+      {section(
+        t('dental.log.title'),
+        <EditLog editing={editing} />,
+        {
+          id: 'changes',
+          summary: editLog.length || undefined,
+        },
+        t('dental.log.about'),
       )}
       {section(
         t('dental.review.exportTitle'),
@@ -3017,24 +3229,10 @@ export default function ProgressiveViewerPage({
                   {t('dental.teethPanel.iosPoor')}
                 </p>
               ) : null}
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-cyan-400"
-                  checked={iosShow}
-                  onChange={(e) => setIosShow(e.target.checked)}
-                />
-                {t('dental.teethPanel.iosShow')}
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-cyan-400"
-                  checked={iosUse}
-                  onChange={(e) => setIosUse(e.target.checked)}
-                />
-                {t('dental.teethPanel.iosUse')}
-              </label>
+              <div className="flex flex-wrap gap-1.5">
+                <Toggle label={t('dental.teethPanel.iosShow')} checked={iosShow} onChange={setIosShow} />
+                <Toggle label={t('dental.teethPanel.iosUse')} checked={iosUse} onChange={setIosUse} />
+              </div>
             </div>
           ) : null}
         </div>,
@@ -3239,6 +3437,13 @@ export default function ProgressiveViewerPage({
           anteriorY={anteriorY}
           cursor={[cursor.x, cursor.y, cursor.z]}
           windowLevel={wl}
+          wide={!compact}
+          swapSides={swapSides}
+          editing={editing}
+          onExport={() => {
+            setWideView(null);
+            setExportOpen(true);
+          }}
           onClose={() => setWideView(null)}
           onJump={(voxel, toothId) => {
             if (toothId) selectTooth(toothId, false, false);
@@ -3253,6 +3458,8 @@ export default function ProgressiveViewerPage({
       <ErrorBoundary area="3D teeth" inline>
         <Suspense fallback={null}>
           <TeethModelView
+            // Built once per set of teeth; joined parts are one solid.
+            key={mergedPairs.map((pair) => pair.join('+')).join()}
             teeth={wideTeeth()}
             dims={dimensions}
             spacing={spacing}
@@ -3320,7 +3527,7 @@ export default function ProgressiveViewerPage({
               className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950 xl:w-96"
             >
               <ErrorBoundary area="side panel" inline>
-                <div className="min-h-0 flex-1 overflow-y-auto">
+                <div ref={overlayScroll} className="min-h-0 flex-1 overflow-y-auto">
                   {scanSwitcher}
                   {wideButtons}
                   {teethPanel}

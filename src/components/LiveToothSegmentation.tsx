@@ -17,6 +17,7 @@ import { Notice } from './Notice';
 import { Hint } from './dental/PanelSection';
 import { RangeField } from './RangeField';
 import { ToothMeshViewport } from './ToothMeshViewport';
+import { overlayScroll } from './overlayScroll';
 
 interface LiveToothSegmentationProps {
   app: ViewerApp;
@@ -115,7 +116,7 @@ export function LiveToothSegmentation({ app }: LiveToothSegmentationProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-px overflow-hidden bg-slate-800 lg:flex-row">
-      <section className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
+      <section ref={overlayScroll} className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto bg-slate-950 p-4 lg:w-[360px]">
         <RangeField
           label={t('teeth.live.centerX')}
           min={0}

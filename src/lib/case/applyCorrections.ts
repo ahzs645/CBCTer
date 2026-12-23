@@ -38,7 +38,8 @@ export function applyStreamedCorrections(options: {
     fdi: edits.toothNumbers?.[tooth.id] ?? tooth.fdi,
   }));
 
-  // Merges: the part with the lower FDI number keeps its identity.
+  // Merges: the part with the lower FDI number keeps its identity. Joining is
+  // often automatic, so it does not count as someone having checked the tooth.
   for (const [aId, bId] of edits.mergedPairs ?? []) {
     const a = instances.find((t) => t.id === aId),
       b = instances.find((t) => t.id === bId);
@@ -48,7 +49,6 @@ export function applyStreamedCorrections(options: {
     for (let i = 0; i < grid.length; i++)
       if (grid[i] === drop.value) grid[i] = keep.value;
     keep.parentIds = [keep.id, drop.id];
-    keep.review = 'corrected';
     instances = instances.filter((t) => t !== drop);
   }
 
