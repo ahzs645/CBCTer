@@ -38,7 +38,7 @@ Every compressed block has a SHA-256 of its uncompressed words. `hashKind: order
 
 | Field | Holds |
 | --- | --- |
-| `missingTeeth` | FDI positions marked as missing |
+| `missingTeeth` | FDI positions marked as missing, in the outlines' own numbering: `swapSides` applies to them too |
 | `separatedPairs` | Parts a person took apart; they are not joined again on opening |
 | `log` | One entry per change, oldest first, at most 1,000 |
 

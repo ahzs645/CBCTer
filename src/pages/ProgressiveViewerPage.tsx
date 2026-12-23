@@ -637,9 +637,13 @@ export default function ProgressiveViewerPage({
       [...current, { at: new Date().toISOString(), ...entry }].slice(-MAX_LOG),
     );
   /** Note a correction in the action log; the caller then makes it. */
-  const note = (entry: Omit<EditEntry, 'at'>) => {
+  const note = (
+    entry: Omit<EditEntry, 'at'>,
+    /** What an undo goes back to, when this is the second of two steps. */
+    before: CaseEdits = caseEdits,
+  ) => {
     setPast((current) =>
-      [...current, { of: entry.action, edits: caseEdits }].slice(-50),
+      [...current, { of: entry.action, edits: before }].slice(-50),
     );
     record(entry);
   };
@@ -2344,11 +2348,13 @@ export default function ProgressiveViewerPage({
   const takeNumbers = () => {
     if (!offer) return;
     const numbers = Object.values(offer.numbers);
-    note(
-      numbers.length
-        ? { action: 'copyNumbers', teeth: numbers }
-        : { action: 'mirror' },
-    );
+    const mirrors = offer.mirrored === 'this' && !mirroredScan;
+    if (mirrors) note({ action: 'mirror' });
+    if (numbers.length)
+      note(
+        { action: 'copyNumbers', teeth: numbers },
+        mirrors ? { ...caseEdits, mirroredScan: true } : caseEdits,
+      );
     setToothNumbers((current) => ({
       ...current,
       ...Object.fromEntries(
